@@ -5,11 +5,12 @@ export type NoteForm = {
   annee: string;
   classeId: number;
   evalId: string;
-  type: string;
+  type: "evaluation" | "composition";
 };
 export type ClasseType = {
   id: number;
-  lib: string;
+  nom: string; // nom de la classe
+  matiere: string; // matière enseignée par le prof dans cette classe
 };
 export type ScolariteStackParamList = {
   MainTabs: { screen?: string };
@@ -30,6 +31,10 @@ export type ScolariteStackParamList = {
     };
   };
   HistoriquePaie: undefined;
+  Messages: undefined;
+  MessageDetail: { id: number };
+  Notifications: undefined;
+  NouvelleDemande: undefined;
   StudentProfil: {
     studentProfil: {
       idEleve: number;
@@ -41,3 +46,6 @@ export type ScolariteStackParamList = {
 };
 export type ScolariteStackNavigationProp =
   NativeStackNavigationProp<ScolariteStackParamList>;
+
+// Toutes les routes de l'application (pile racine)
+export type RootStackParamList = ScolariteStackParamList;

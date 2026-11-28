@@ -9,7 +9,7 @@ export default function CustomSplashScreen({ onFinish }: Props) {
   useEffect(() => {
     const timer = setTimeout(() => {
       onFinish();
-    }, 4000);
+    }, 1500);
 
     return () => clearTimeout(timer);
   }, [onFinish]);

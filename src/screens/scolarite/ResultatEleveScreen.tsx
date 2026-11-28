@@ -1,29 +1,40 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Pencil } from "lucide-react-native";
+import { BookOpen, Pencil, Save } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ErrorState } from "@/components/ErrorState";
-import ThemeHarder from "@/components/theme-hearder";
-import { ThemedView } from "@/components/themed-view";
-import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
+import {
+  AppHeader,
+  AppText,
+  Avatar,
+  Button,
+  Card,
+  Chips,
+  EmptyState,
+  LoadingState,
+} from "@/components/ui";
+import { COLORS, SIZES } from "@/constants/theme";
 import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
 import noteService from "@/services/note.service";
-import { handleApiError } from "@/utils/handleApiError";
+import { colorFor } from "@/utils/color";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
-const NOTE_SUR = 20; // la requête ne renvoie pas le barème : on suppose /20
+// L'API ne renvoie pas le barème des évaluations : on suppose /20
+const NOTE_SUR = 20;
 
 type Mode = "eval" | "compo";
 
@@ -44,13 +55,20 @@ type NoteRow = {
   lib: string;
   note: number;
   periode: string | number | null;
-  coef?: number;
 };
 
 const toNumber = (v: any) => (v === null || v === undefined ? 0 : Number(v));
 
+const noteColor = (note: number) =>
+  note >= NOTE_SUR * 0.7
+    ? COLORS.success
+    : note >= NOTE_SUR / 2
+      ? COLORS.warning
+      : COLORS.danger;
+
 const ResultatEleveScreen = () => {
   const navigation = useNavigation<ScolariteStackNavigationProp>();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { resultatEleve } = useRoute().params as Params;
   const { idEleve, nom, prenom, idC, annee, matieresProf } = resultatEleve;
@@ -61,19 +79,16 @@ const ResultatEleveScreen = () => {
 
   const evalQuery = useQuery<any[]>({
     queryKey: ["notes-eval", idEleve, annee, idC],
-    queryFn: async () =>
-      (await noteService.getStudentNotes(idEleve, annee, idC)) ?? [],
+    queryFn: async () => (await noteService.getStudentNotes(idEleve, annee, idC)) ?? [],
   });
-
   const compoQuery = useQuery<any[]>({
     queryKey: ["notes-compo", idEleve, annee, idC],
-    queryFn: async () =>
-      (await noteService.getStudentCompo(idEleve, annee, idC)) ?? [],
+    queryFn: async () => (await noteService.getStudentCompo(idEleve, annee, idC)) ?? [],
   });
 
   const current = mode === "eval" ? evalQuery : compoQuery;
 
-  // coefficient par matière (disponible seulement dans la requête des évaluations)
+  // coefficient par matière (seulement dans la requête des évaluations)
   const coefs = useMemo(() => {
     const map: Record<string, number> = {};
     (evalQuery.data ?? []).forEach((r) => {
@@ -92,7 +107,6 @@ const ResultatEleveScreen = () => {
         lib: r.lib,
         note: toNumber(r.note),
         periode: r.periode ?? null,
-        coef: coefs[r.mat],
       });
     });
     return Object.entries(map).sort(([a], [b]) => {
@@ -100,26 +114,18 @@ const ResultatEleveScreen = () => {
       const pb = matieresProf.includes(b) ? 0 : 1;
       return pa - pb || a.localeCompare(b);
     });
-  }, [current.data, matieresProf, coefs]);
+  }, [current.data, matieresProf]);
 
   const updateMutation = useMutation({
     mutationFn: ({ id, note }: { id: number; note: number }) =>
-      mode === "eval"
-        ? noteService.updateNote(id, note)
-        : noteService.updateCompo(id, note),
+      mode === "eval" ? noteService.updateNote(id, note) : noteService.updateCompo(id, note),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: [mode === "eval" ? "notes-eval" : "notes-compo", idEleve],
       });
       setEditing(null);
     },
-    onError: (error) => {
-      const apiError = handleApiError(error);
-      Alert.alert(
-        "Erreur",
-        apiError.message || "Une erreur est survenue lors de la mise à jour.",
-      );
-    },
+    onError: (error) => Alert.alert("Erreur", getErrorMessage(error)),
   });
 
   const openEdit = (row: NoteRow) => {
@@ -148,196 +154,177 @@ const ResultatEleveScreen = () => {
     compoQuery.refetch();
   };
 
-  if (evalQuery.isError || compoQuery.isError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork =
-      evalQuery.error?.message === "NETWORK_ERROR" || !evalQuery.error;
-
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={evalQuery.error?.message}
-        onRetry={() => evalQuery.refetch()}
-      />
-    );
-  }
+  const queryError = evalQuery.error ?? compoQuery.error;
 
   return (
-    <ThemedView style={styles.container}>
-      <ThemeHarder
-        title={`Résultat de ${prenom}`}
-        onBackPress={() => navigation.goBack()}
-        style={{ marginTop: -32 }}
-      />
-
-      {/* Onglets */}
-      <View style={styles.tabs}>
-        {(
-          [
-            { key: "eval", label: "Évaluations" },
-            { key: "compo", label: "Compositions" },
-          ] as { key: Mode; label: string }[]
-        ).map((tab) => (
-          <Pressable
-            key={tab.key}
-            onPress={() => setMode(tab.key)}
-            style={[styles.tab, mode === tab.key && styles.tabActive]}
-          >
-            <Text
-              style={[styles.tabText, mode === tab.key && styles.tabTextActive]}
-            >
-              {tab.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={evalQuery.isRefetching || compoQuery.isRefetching}
-            onRefresh={onRefresh}
-            colors={[COLORS.primary]}
-          />
-        }
+    <View style={styles.container}>
+      <AppHeader
+        title={`${prenom} ${nom}`}
+        subtitle={`Résultats ${annee}`}
+        onBack={() => navigation.goBack()}
       >
-        <Text style={styles.subtitle}>
-          {prenom} {nom} · année {annee}
-        </Text>
+        <Chips<Mode>
+          onDark
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "eval", label: "Évaluations", count: evalQuery.data?.length },
+            { value: "compo", label: "Compositions", count: compoQuery.data?.length },
+          ]}
+        />
+      </AppHeader>
 
-        {current.isLoading ? (
-          <ActivityIndicator
-            size="large"
-            color={COLORS.primary}
-            style={{ marginTop: SIZES.spaceXL }}
-          />
-        ) : current.isError ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.errorText}>
-              Impossible de charger les notes.
-            </Text>
-            <Pressable onPress={() => current.refetch()}>
-              <Text style={styles.retryText}>Réessayer</Text>
-            </Pressable>
-          </View>
-        ) : groupes.length === 0 ? (
-          <View style={styles.emptyState}>
-            <BookOpen size={36} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>Aucune note</Text>
-            <Text style={styles.emptyText}>
-              Aucune {mode === "eval" ? "évaluation" : "composition"}{" "}
-              enregistrée.
-            </Text>
-          </View>
-        ) : (
-          groupes.map(([matiere, rows]) => {
-            const estMaMatiere = matieresProf.includes(matiere);
-            return (
-              <View key={matiere} style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.matiere}>{matiere}</Text>
-                    {coefs[matiere] !== undefined && (
-                      <Text style={styles.coef}>Coef. {coefs[matiere]}</Text>
-                    )}
-                  </View>
-                  {estMaMatiere && (
-                    <View style={styles.mineBadge}>
-                      <Text style={styles.mineBadgeText}>Ma matière</Text>
-                    </View>
-                  )}
-                </View>
-
-                {rows.map((row, i) => (
-                  <View
-                    key={row.id}
-                    style={[styles.noteRow, i > 0 && styles.noteRowBorder]}
-                  >
+      {queryError ? (
+        <ErrorState
+          isNetworkError={isNetworkError(queryError)}
+          message={getErrorMessage(queryError)}
+          onRetry={onRefresh}
+        />
+      ) : (
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: insets.bottom + SIZES.space2XL },
+          ]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={evalQuery.isRefetching || compoQuery.isRefetching}
+              onRefresh={onRefresh}
+              colors={[COLORS.primary]}
+              tintColor={COLORS.primary}
+            />
+          }
+        >
+          {current.isLoading ? (
+            <LoadingState label="Chargement des notes..." />
+          ) : groupes.length === 0 ? (
+            <EmptyState
+              icon={BookOpen}
+              title="Aucune note"
+              message={`Aucune ${mode === "eval" ? "évaluation" : "composition"} enregistrée.`}
+            />
+          ) : (
+            groupes.map(([matiere, rows]) => {
+              const estMaMatiere = matieresProf.includes(matiere);
+              const color = colorFor(matiere);
+              const moyenne = rows.reduce((s, r) => s + r.note, 0) / rows.length;
+              return (
+                <Card key={matiere} style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <View style={[styles.dot, { backgroundColor: color }]} />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.noteLib}>{row.lib}</Text>
-                      {row.periode !== null && (
-                        <Text style={styles.notePeriode}>
-                          Période {row.periode}
-                        </Text>
+                      <AppText variant="subtitle">{matiere}</AppText>
+                      <AppText variant="caption">
+                        {coefs[matiere] !== undefined ? `Coef. ${coefs[matiere]} · ` : ""}
+                        {rows.length} note(s)
+                        {estMaMatiere ? " · Ma matière" : ""}
+                      </AppText>
+                    </View>
+                    <View style={styles.average}>
+                      <AppText weight="800" color={noteColor(moyenne)}>
+                        {moyenne.toFixed(2)}
+                      </AppText>
+                      <AppText variant="caption">moy.</AppText>
+                    </View>
+                  </View>
+
+                  {rows.map((row) => (
+                    <View key={row.id} style={styles.noteRow}>
+                      <View style={{ flex: 1 }}>
+                        <AppText weight="600" numberOfLines={1}>
+                          {row.lib}
+                        </AppText>
+                        {row.periode !== null && (
+                          <AppText variant="caption">{String(row.periode)}</AppText>
+                        )}
+                      </View>
+                      <AppText weight="800" color={noteColor(row.note)}>
+                        {row.note}
+                        <AppText variant="caption"> /{NOTE_SUR}</AppText>
+                      </AppText>
+                      {estMaMatiere && (
+                        <Pressable
+                          onPress={() => openEdit(row)}
+                          hitSlop={10}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Modifier la note ${row.lib}`}
+                          style={styles.editButton}
+                        >
+                          <Pencil size={16} color={COLORS.primary} />
+                        </Pressable>
                       )}
                     </View>
+                  ))}
+                </Card>
+              );
+            })
+          )}
+        </ScrollView>
+      )}
 
-                    <Text style={styles.noteValue}>
-                      {row.note}
-                      <Text style={styles.noteMax}> /{NOTE_SUR}</Text>
-                    </Text>
-
-                    {estMaMatiere && (
-                      <Pressable
-                        onPress={() => openEdit(row)}
-                        hitSlop={10}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Modifier la note ${row.lib}`}
-                        style={styles.editButton}
-                      >
-                        <Pencil size={16} color={COLORS.primary} />
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
-
-      {/* Modal de modification */}
       <Modal
         visible={!!editing}
         transparent
-        animationType="fade"
+        animationType="slide"
         onRequestClose={() => setEditing(null)}
       >
-        <View style={styles.overlay}>
-          <View style={styles.modal}>
-            <Text style={styles.modalTitle}>Modifier la note</Text>
-            <Text style={styles.modalSub}>
-              {editing?.mat} · {editing?.lib}
-            </Text>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable style={styles.overlay} onPress={() => setEditing(null)}>
+            <Pressable
+              style={[styles.sheet, { paddingBottom: insets.bottom + SIZES.spaceLG }]}
+              onPress={() => {}}
+            >
+              <View style={styles.handle} />
+              <View style={styles.sheetHeader}>
+                <Avatar name={`${prenom} ${nom}`} size={44} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="title">Modifier la note</AppText>
+                  <AppText variant="caption" numberOfLines={1}>
+                    {editing?.mat} · {editing?.lib}
+                  </AppText>
+                </View>
+              </View>
 
-            <View style={styles.modalInputRow}>
-              <TextInput
-                value={value}
-                onChangeText={handleChange}
-                keyboardType="decimal-pad"
-                maxLength={5}
-                autoFocus
-                selectTextOnFocus
-                style={styles.modalInput}
-              />
-              <Text style={styles.noteMax}>/{NOTE_SUR}</Text>
-            </View>
+              <View style={styles.inputRow}>
+                <TextInput
+                  value={value}
+                  onChangeText={handleChange}
+                  keyboardType="decimal-pad"
+                  maxLength={5}
+                  autoFocus
+                  selectTextOnFocus
+                  style={styles.input}
+                  accessibilityLabel="Nouvelle note"
+                />
+                <AppText variant="title" color={COLORS.textSecondary}>
+                  /{NOTE_SUR}
+                </AppText>
+              </View>
 
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setEditing(null)}
-                style={[styles.modalButton, styles.cancelButton]}
-              >
-                <Text style={styles.cancelText}>Annuler</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleSaveEdit}
-                disabled={updateMutation.isPending}
-                style={[styles.modalButton, styles.confirmButton]}
-              >
-                {updateMutation.isPending ? (
-                  <ActivityIndicator color={COLORS.white} />
-                ) : (
-                  <Text style={styles.confirmText}>Enregistrer</Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
-        </View>
+              <View style={styles.actions}>
+                <Button
+                  title="Annuler"
+                  variant="secondary"
+                  onPress={() => setEditing(null)}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  title="Enregistrer"
+                  icon={Save}
+                  onPress={handleSaveEdit}
+                  loading={updateMutation.isPending}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
-    </ThemedView>
+    </View>
   );
 };
 
@@ -345,150 +332,68 @@ export default ResultatEleveScreen;
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
-  tabs: {
-    flexDirection: "row",
-    gap: SIZES.spaceSM,
-    marginHorizontal: SIZES.spaceLG,
-    marginTop: SIZES.spaceMD,
-    padding: 4,
-    borderRadius: SIZES.radiusMD,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  tab: {
-    flex: 1,
-    height: 38,
-    borderRadius: SIZES.radiusSM,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tabActive: { backgroundColor: COLORS.primary },
-  tabText: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.textSecondary,
-  },
-  tabTextActive: { color: COLORS.white },
-  content: { paddingHorizontal: SIZES.spaceLG, paddingBottom: SIZES.space2XL },
-  subtitle: {
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-    marginTop: SIZES.spaceMD,
-    marginBottom: SIZES.spaceLG,
-  },
-  card: {
-    marginBottom: SIZES.spaceMD,
-    padding: SIZES.spaceMD,
-    backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.small,
-  },
+  content: { padding: SIZES.spaceLG, gap: SIZES.spaceMD },
+  card: { paddingVertical: SIZES.spaceMD },
   cardHeader: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: SIZES.spaceSM,
+    gap: SIZES.spaceMD,
+    paddingBottom: SIZES.spaceMD,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
-  matiere: { fontSize: SIZES.textMD, fontWeight: 700, color: COLORS.text },
-  coef: { marginTop: 2, fontSize: SIZES.textXS, color: COLORS.textSecondary },
-  mineBadge: {
-    paddingHorizontal: SIZES.spaceSM,
-    paddingVertical: 2,
-    borderRadius: SIZES.radiusFull,
-    backgroundColor: COLORS.primaryLight,
-  },
-  mineBadgeText: { fontSize: 11, fontWeight: 600, color: COLORS.primary },
+  dot: { width: 10, height: 36, borderRadius: 5 },
+  average: { alignItems: "center" },
   noteRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: SIZES.spaceMD,
-    paddingVertical: SIZES.spaceSM,
+    paddingVertical: SIZES.spaceMD,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceMuted,
   },
-  noteRowBorder: { borderTopWidth: 1, borderTopColor: COLORS.border },
-  noteLib: { fontSize: SIZES.textSM, fontWeight: 500, color: COLORS.text },
-  notePeriode: {
-    marginTop: 2,
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-  noteValue: { fontSize: SIZES.textMD, fontWeight: 700, color: COLORS.text },
-  noteMax: { fontSize: SIZES.textXS, fontWeight: 400, color: COLORS.textMuted },
   editButton: {
-    width: 32,
-    height: 32,
-    borderRadius: SIZES.radiusFull,
-    backgroundColor: COLORS.primaryLight,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: COLORS.primarySoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  emptyState: {
-    alignItems: "center",
-    paddingVertical: SIZES.space2XL,
-    gap: SIZES.spaceSM,
-  },
-  emptyTitle: {
-    marginTop: SIZES.spaceMD,
-    fontSize: SIZES.textMD,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-  emptyText: {
-    textAlign: "center",
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-  },
-  errorText: { fontSize: SIZES.textSM, color: COLORS.danger },
-  retryText: { fontSize: SIZES.textSM, fontWeight: 600, color: COLORS.primary },
-  overlay: {
-    flex: 1,
-    backgroundColor: "#33333386",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: SIZES.spaceLG,
-  },
-  modal: {
-    width: "100%",
-    padding: SIZES.spaceLG,
-    borderRadius: SIZES.radiusLG,
+  overlay: { flex: 1, backgroundColor: COLORS.overlay, justifyContent: "flex-end" },
+  sheet: {
     backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: SIZES.spaceLG,
   },
-  modalTitle: { fontSize: SIZES.textLG, fontWeight: 700, color: COLORS.text },
-  modalSub: {
-    marginTop: 2,
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
+  handle: {
+    alignSelf: "center",
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.border,
+    marginBottom: SIZES.spaceLG,
   },
-  modalInputRow: {
+  sheetHeader: { flexDirection: "row", alignItems: "center", gap: SIZES.spaceMD },
+  inputRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: SIZES.spaceSM,
-    marginVertical: SIZES.spaceLG,
+    marginVertical: SIZES.spaceXL,
   },
-  modalInput: {
-    width: 90,
-    height: 48,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusSM,
-    backgroundColor: COLORS.background,
+  input: {
+    minWidth: 120,
+    height: 72,
+    borderRadius: SIZES.radiusLG,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
     textAlign: "center",
-    fontSize: SIZES.textLG,
-    fontWeight: 600,
+    fontSize: 32,
+    fontWeight: "800",
     color: COLORS.text,
   },
-  modalActions: { flexDirection: "row", gap: SIZES.spaceSM },
-  modalButton: {
-    flex: 1,
-    height: SIZES.buttonHeight,
-    borderRadius: SIZES.radiusMD,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cancelButton: { borderWidth: 1, borderColor: COLORS.border },
-  cancelText: { fontSize: SIZES.textMD, color: COLORS.text },
-  confirmButton: { backgroundColor: COLORS.primary },
-  confirmText: { fontSize: SIZES.textMD, fontWeight: 500, color: COLORS.white },
+  actions: { flexDirection: "row", gap: SIZES.spaceMD },
 });

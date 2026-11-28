@@ -1,175 +1,222 @@
-import { ErrorState } from "@/components/ErrorState";
-import HomeHeader from "@/components/homeHeader";
-import QuickActionCard from "@/components/quickActionCard";
-import ThemeEmptyData from "@/components/theme-empty-data";
-import ThemedScrollView from "@/components/themed-scroll-view";
-import { ThemedText } from "@/components/themed-text";
-import { ThemedView } from "@/components/themed-view";
-import { COLORS } from "@/constants/theme";
-import { useAuth } from "@/context/AuthContext";
-import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
-import affectationService from "@/services/affectation.service";
-import { schoolActions } from "@/testData/mock_scolarite";
-import { QuickActionCardProps } from "@/types/quickActionCardProps";
-import { useNavigation } from "@react-navigation/core";
+import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
-import { Users } from "lucide-react-native";
-import { useMemo } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import {
+  BarChart3,
+  ChevronRight,
+  ClipboardList,
+  FileText,
+  GraduationCap,
+  LucideIcon,
+  UserCheck,
+  Users,
+} from "lucide-react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+
+import { ErrorState } from "@/components/ErrorState";
+import {
+  AppHeader,
+  AppText,
+  Card,
+  EmptyState,
+  HeaderActions,
+  IconBox,
+  LoadingState,
+  SectionHeader,
+} from "@/components/ui";
+import { COLORS, SIZES } from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
+import { RootStackParamList } from "@/navigation/stacks/ScolariteStack";
+import affectationService from "@/services/affectation.service";
+import { colorFor } from "@/utils/color";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
+
+type Module = {
+  title: string;
+  subtitle: string;
+  icon: LucideIcon;
+  color: string;
+  route: "Evaluations" | "Compositions" | "Presences" | "Resultats";
+};
+
+const MODULES: Module[] = [
+  {
+    title: "Évaluations",
+    subtitle: "Créer un contrôle puis saisir les notes",
+    icon: ClipboardList,
+    color: COLORS.primary,
+    route: "Evaluations",
+  },
+  {
+    title: "Compositions",
+    subtitle: "Notes des examens de l'administration",
+    icon: FileText,
+    color: COLORS.secondary,
+    route: "Compositions",
+  },
+  {
+    title: "Présences",
+    subtitle: "Faire l'appel de votre classe",
+    icon: UserCheck,
+    color: COLORS.success,
+    route: "Presences",
+  },
+  {
+    title: "Résultats",
+    subtitle: "Consulter et corriger les notes",
+    icon: BarChart3,
+    color: COLORS.purple,
+    route: "Resultats",
+  },
+];
 
 const ScolariteScreen = () => {
-  const navigation = useNavigation<ScolariteStackNavigationProp>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { userInfo } = useAuth();
-  // Charger périodes + affectations
   const id = Number(userInfo?.id);
+
   const {
-    data: affectationsData,
-    isLoading: isAffectationsLoading,
+    data: affectations,
+    isLoading,
     isError,
     error,
     refetch,
+    isRefetching,
   } = useQuery({
     queryKey: ["affectations", id],
-    queryFn: () => {
-      try {
-        const data = affectationService.getAffectations(id);
-        return data;
-      } catch (error) {
-        return [];
-      }
-    },
+    queryFn: () => affectationService.getAffectations(id),
+    enabled: !!userInfo?.id,
   });
-  const affectationsFormated: QuickActionCardProps[] = useMemo(() => {
-    if (!affectationsData) return [];
-    return affectationsData.map((affectation: any) => ({
-      id: affectation.idC,
-      title: affectation.name,
-      subtitle: affectation.matiere,
-      icon: Users,
-      color: COLORS.warning,
-      navigation: "Classes",
-    }));
-  }, [affectationsData]);
-
-  if (isError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork = error.message === "NETWORK_ERROR" || !error;
-
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={error.message}
-        onRetry={() => refetch()}
-      />
-    );
-  }
 
   return (
-    <ThemedView style={style.container}>
-      <ThemedText style={style.title}></ThemedText>
-      <ThemedScrollView>
-        <HomeHeader
+    <View style={styles.container}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: SIZES.space2XL }}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            colors={[COLORS.primary]}
+            tintColor={COLORS.white}
+          />
+        }
+      >
+        <AppHeader
           title="Scolarité"
-          subtitle="Gérez les notes et les présences"
+          subtitle="Notes, présences et résultats"
+          right={<HeaderActions />}
         />
-        <ThemedText
-          type="subtitle"
-          style={{ marginLeft: 15, marginBottom: 10, fontSize: 18 }}
-        >
-          Catégorie principale
-        </ThemedText>
-        <View>
-          {schoolActions.map((item, i) => {
-            return (
-              <QuickActionCard
-                key={i}
-                title={item.title}
-                subtitle={item.subtitle}
-                icon={item.icon}
-                color={item.color}
-                onPress={() => navigation.navigate(item.navigation as never)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 15,
-                  minHeight: "auto",
-                  padding: 8,
-                  borderRadius: 8,
-                  marginHorizontal: 15,
-                  elevation: 0,
-                }}
+
+        <View style={styles.body}>
+          <SectionHeader title="Que voulez-vous faire ?" />
+          <View style={{ gap: SIZES.spaceMD }}>
+            {MODULES.map((m) => (
+              <Card
+                key={m.route}
+                onPress={() => navigation.navigate(m.route)}
+                style={styles.module}
+                accessibilityLabel={m.title}
+              >
+                <IconBox icon={m.icon} color={m.color} size={48} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="subtitle">{m.title}</AppText>
+                  <AppText variant="caption">{m.subtitle}</AppText>
+                </View>
+                <ChevronRight size={20} color={COLORS.textMuted} />
+              </Card>
+            ))}
+          </View>
+
+          <SectionHeader
+            title="Mes classes"
+            subtitle={
+              affectations?.length
+                ? `${affectations.length} affectation(s)`
+                : undefined
+            }
+          />
+
+          {isError ? (
+            <Card>
+              <ErrorState
+                isNetworkError={isNetworkError(error)}
+                message={getErrorMessage(error)}
+                onRetry={() => refetch()}
               />
-            );
-          })}
-        </View>
-        <ThemedText
-          type="subtitle"
-          style={{ marginLeft: 15, marginVertical: 10, fontSize: 18 }}
-        >
-          Mes classes
-        </ThemedText>
-        <View>
-          {affectationsFormated.length > 0 &&
-            affectationsFormated.map((item, i) => {
-              return (
-                <QuickActionCard
-                  key={i}
-                  title={`${item.title} annnée`}
-                  subtitle={item.subtitle}
-                  icon={item.icon}
-                  color={COLORS.warning}
-                  onPress={() => {
-                    navigation.navigate("Classes", {
-                      classe: {
-                        id: affectationsFormated[i].id,
-                        lib: item.title + " " + item.subtitle,
-                      },
-                    });
-                  }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 15,
-                    minHeight: "auto",
-                    paddingHorizontal: 8,
-                    borderRadius: 8,
-                    marginHorizontal: 15,
-                    elevation: 0,
-                  }}
-                />
-              );
-            })}
-          {isAffectationsLoading && (
-            <ActivityIndicator
-              size="large"
-              color={COLORS.primary}
-              style={{ marginTop: 20 }}
-            />
-          )}
-          {!isAffectationsLoading && affectationsFormated.length === 0 && (
-            <ThemeEmptyData
-              icon="file-tray-outline"
-              titre="Aucune classe"
-              message="Vous n'avez pas encore de classe affectée."
-            />
+            </Card>
+          ) : isLoading ? (
+            <LoadingState label="Chargement de vos classes..." />
+          ) : !affectations || affectations.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={GraduationCap}
+                title="Aucune classe"
+                message="Vous n'avez pas encore de classe affectée. Contactez l'administration."
+              />
+            </Card>
+          ) : (
+            <View style={styles.classes}>
+              {affectations.map((a) => {
+                const color = colorFor(a.matiere);
+                return (
+                  <View key={`${a.idC}-${a.matiere}`} style={styles.classItem}>
+                    <Card
+                      onPress={() =>
+                        navigation.navigate("Classes", {
+                          classe: { id: a.idC, nom: a.name, matiere: a.matiere },
+                        })
+                      }
+                      style={styles.classCard}
+                      accessibilityLabel={`${a.name}, ${a.matiere}`}
+                    >
+                      <IconBox icon={Users} color={color} size={40} />
+                      <AppText variant="subtitle" numberOfLines={1}>
+                        {a.name}
+                      </AppText>
+                      <View style={[styles.tag, { backgroundColor: `${color}1A` }]}>
+                        <AppText
+                          style={styles.tagText}
+                          color={color}
+                          numberOfLines={1}
+                        >
+                          {a.matiere}
+                        </AppText>
+                      </View>
+                      {!!a.niveau && (
+                        <AppText variant="caption" numberOfLines={1}>
+                          {a.niveau}
+                        </AppText>
+                      )}
+                    </Card>
+                  </View>
+                );
+              })}
+            </View>
           )}
         </View>
-      </ThemedScrollView>
-    </ThemedView>
+      </ScrollView>
+    </View>
   );
 };
 
 export default ScolariteScreen;
-const style = StyleSheet.create({
-  container: {
-    flex: 1,
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.background },
+  body: { paddingHorizontal: SIZES.spaceLG },
+  module: { flexDirection: "row", alignItems: "center", gap: SIZES.spaceMD },
+  classes: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
+  classItem: { width: "50%", padding: 6 },
+  classCard: { gap: SIZES.spaceSM, minHeight: 150 },
+  tag: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    maxWidth: "100%",
   },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginTop: -32,
-    backgroundColor: "#3333",
-  },
+  tagText: { fontSize: 12, fontWeight: "700" },
 });

@@ -1,44 +1,44 @@
-import CoursCard from "@/components/coursCard";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarDays } from "lucide-react-native";
+import { useMemo, useState } from "react";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+
+import CourseCard from "@/components/CourseCard";
 import { ErrorState } from "@/components/ErrorState";
-import HomeHeader from "@/components/homeHeader";
-import ThemeButton from "@/components/theme-button";
-import ThemeEmptyData from "@/components/theme-empty-data";
-import { ThemedText } from "@/components/themed-text";
-import { ThemedView } from "@/components/themed-view";
+import {
+  AppHeader,
+  AppText,
+  Chips,
+  EmptyState,
+  HeaderActions,
+  LoadingState,
+} from "@/components/ui";
 import { COLORS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
+import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
 import emploiService from "@/services/emploi.service";
-import { days } from "@/testData/mock_days";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
+
+// Jours au format MySQL DAYOFWEEK (1 = dimanche, 2 = lundi, ... 7 = samedi)
+const DAYS = [
+  { value: 2, label: "Lun", long: "Lundi" },
+  { value: 3, label: "Mar", long: "Mardi" },
+  { value: 4, label: "Mer", long: "Mercredi" },
+  { value: 5, label: "Jeu", long: "Jeudi" },
+  { value: 6, label: "Ven", long: "Vendredi" },
+  { value: 7, label: "Sam", long: "Samedi" },
+];
+
+const todayDow = () => new Date().getDay() + 1;
 
 const PlanningScreen = () => {
-  const [day, setDay] = useState(2);
-  const [annee, setAnnee] = useState("2025-2026");
+  // Par défaut : aujourd'hui (lundi si on est dimanche)
+  const [day, setDay] = useState(() => (todayDow() === 1 ? 2 : todayDow()));
+  const annee = useAnneeScolaire();
   const { userInfo } = useAuth();
 
-  useFocusEffect(
-    useCallback(() => {
-      const load = async () => {
-        const ecole = await AsyncStorage.getItem("anneeScolaire");
-        setAnnee(ecole || "");
-      };
-      load();
-    }, []),
-  );
-
   const {
-    data: planningData = [],
+    data: planningData,
     isLoading,
     isRefetching,
     refetch,
@@ -46,146 +46,102 @@ const PlanningScreen = () => {
     error,
   } = useQuery({
     queryKey: ["plannings", userInfo?.id, annee],
-    queryFn: async () => {
-      try {
-        return await emploiService.getEmploi(Number(userInfo?.id), annee);
-      } catch (error) {
-        return [];
-      }
-    },
+    queryFn: () => emploiService.getEmploi(Number(userInfo?.id), annee),
+    enabled: !!userInfo?.id && !!annee,
   });
 
-  const randomColor = useMemo(
+  // nombre de cours par jour, affiché dans les filtres
+  const options = useMemo(
     () =>
-      `#${Math.floor(Math.random() * 16777215)
-        .toString(16)
-        .padStart(6, "0")}`,
-    [],
+      DAYS.map((d) => ({
+        value: d.value,
+        label: d.value === todayDow() ? `${d.label} •` : d.label,
+        count: (planningData ?? []).filter((c: any) => Number(c.jour) === d.value)
+          .length,
+      })),
+    [planningData],
   );
-
-  const handleDay = (id: number) => {
-    setDay(id);
-  };
 
   const coursDuJour = useMemo(
-    () => planningData.filter((item: any) => item.jour === day),
+    () =>
+      (planningData ?? [])
+        .filter((item: any) => Number(item.jour) === day)
+        .sort((a: any, b: any) =>
+          String(a.heure_debut).localeCompare(String(b.heure_debut)),
+        ),
     [planningData, day],
   );
-  if (isError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork = error.message === "NETWORK_ERROR" || !error;
 
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={error.message}
-        onRetry={() => refetch()}
-      />
-    );
-  }
+  const dayLabel = DAYS.find((d) => d.value === day)?.long ?? "";
+
   return (
-    <ThemedView style={style.container}>
-      <ThemedText style={style.title}></ThemedText>
-      <FlatList
-        data={coursDuJour}
-        keyExtractor={(item: any, index) => String(item.id ?? index)}
-        renderItem={({ item }: { item: any }) => (
-          <CoursCard
-            matiere={item.matiere}
-            classe={item.nom_classe}
-            heureDebut={item.heure_debut}
-            heureFin={item.heure_fin}
-            couleur={randomColor}
-            onPress={() => {}}
-          />
-        )}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={style.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => {
-              refetch();
-            }}
-            colors={[COLORS.primary]}
-          />
-        }
-        ListHeaderComponent={
-          <View style={{ marginHorizontal: -15 }}>
-            <HomeHeader
-              title="Planning"
-              subtitle={`Emploi du temps ${annee}`}
+    <View style={styles.container}>
+      <AppHeader
+        title="Planning"
+        subtitle={annee ? `Emploi du temps ${annee}` : "Emploi du temps"}
+        right={<HeaderActions />}
+      >
+        <Chips onDark options={options} value={day} onChange={setDay} />
+      </AppHeader>
+
+      {isError ? (
+        <ErrorState
+          isNetworkError={isNetworkError(error)}
+          message={getErrorMessage(error)}
+          onRetry={() => refetch()}
+        />
+      ) : (
+        <FlatList
+          data={coursDuJour}
+          keyExtractor={(item: any, index) => String(item.id ?? index)}
+          renderItem={({ item }: { item: any }) => (
+            <CourseCard
+              matiere={item.matiere}
+              classe={item.nom_classe}
+              heureDebut={item.heure_debut}
+              heureFin={item.heure_fin}
+              isToday={day === todayDow()}
             />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  gap: 8,
-                  paddingHorizontal: 8,
-                  marginTop: 8,
-                }}
-              >
-                {days.map((item) => (
-                  <ThemeButton
-                    key={item.id}
-                    name={item.day}
-                    onPress={() => handleDay(item.id)}
-                    style={[
-                      {
-                        backgroundColor: "transparent",
-                        paddingHorizontal: 12,
-                      },
-                      item.id === day && { backgroundColor: COLORS.primary },
-                    ]}
-                    textStyle={[
-                      {
-                        color: COLORS.text,
-                        marginLeft: 0,
-                        fontSize: SIZES.textSM,
-                      },
-                      item.id === day && { color: COLORS.white },
-                    ]}
-                  />
-                ))}
-              </View>
-            </ScrollView>
-            <View style={{ height: 20 }} />
-          </View>
-        }
-        ListEmptyComponent={
-          isLoading ? (
-            <View style={{ marginTop: 20 }}>
-              <ActivityIndicator size="large" color={COLORS.primary} />
-              <ThemedText style={{ textAlign: "center", marginTop: 10 }}>
-                Chargement du planning...
-              </ThemedText>
-            </View>
-          ) : (
-            <ThemeEmptyData
-              titre="Aucun cours"
-              message="Aucun cours trouvé pour ce jour"
+          )}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={() => {
+                refetch();
+              }}
+              colors={[COLORS.primary]}
+              tintColor={COLORS.primary}
             />
-          )
-        }
-      />
-    </ThemedView>
+          }
+          ListHeaderComponent={
+            coursDuJour.length > 0 ? (
+              <AppText variant="label">
+                {dayLabel} · {coursDuJour.length} cours
+              </AppText>
+            ) : undefined
+          }
+          ListEmptyComponent={
+            isLoading || !annee ? (
+              <LoadingState label="Chargement du planning..." />
+            ) : (
+              <EmptyState
+                icon={CalendarDays}
+                title={`Aucun cours le ${dayLabel.toLowerCase()}`}
+                message="Choisissez un autre jour pour voir votre emploi du temps."
+              />
+            )
+          }
+        />
+      )}
+    </View>
   );
 };
 
 export default PlanningScreen;
 
-const style = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginTop: -32,
-    backgroundColor: "#3333",
-  },
-  listContent: {
-    paddingHorizontal: 15,
-    paddingBottom: 40,
-  },
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.background },
+  list: { padding: SIZES.spaceLG, gap: SIZES.spaceMD, paddingBottom: 40 },
 });

@@ -1,27 +1,27 @@
-import { Calendar, Clock, GraduationCap, Wallet } from "lucide-react-native";
-import { useMemo } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-
-import { ErrorState } from "@/components/ErrorState";
-import ThemeHarder from "@/components/theme-hearder";
-import { ThemedView } from "@/components/themed-view";
-import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
-import { useAuth } from "@/context/AuthContext";
-import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
-import paiementService from "@/services/other.service";
 import { useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
+import { Calendar, Clock, Wallet } from "lucide-react-native";
+import { useMemo, useState } from "react";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { ErrorState } from "@/components/ErrorState";
+import {
+  AppHeader,
+  AppText,
+  Card,
+  Chips,
+  EmptyState,
+  IconBox,
+  LoadingState,
+} from "@/components/ui";
+import { COLORS, SIZES } from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
+import paiementService from "@/services/other.service";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
 type Paiement = {
   id: number;
-  idP: number;
   montant: number;
   mois: string;
   date: string;
@@ -51,24 +51,17 @@ const formatDate = (date: string) => {
   if (!date) return "-";
   const d = new Date(date);
   if (isNaN(d.getTime())) return date;
-  return d.toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
+  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" });
 };
 
+// "heure" : nombre d'heures payées ("40") ou heure du paiement ("14:30:00")
 const formatHeure = (heure: string) => {
   if (!heure) return "-";
-  // accepte "14:30:00" ou une date ISO complète
+  if (/^\d+([.,]\d+)?$/.test(heure)) return `${heure} h`;
   if (heure.includes("T")) {
     const d = new Date(heure);
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleTimeString("fr-FR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    }
+    if (!isNaN(d.getTime()))
+      return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   }
   return heure.slice(0, 5);
 };
@@ -80,269 +73,148 @@ const formatMois = (mois: string | number) => {
 };
 
 const HistoriquePaieScreen = () => {
-  const navigation = useNavigation<ScolariteStackNavigationProp>();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const { userInfo } = useAuth();
   const id = Number(userInfo?.id);
+  const [annee, setAnnee] = useState<string>("all");
 
-  const {
-    data: paiementsData,
-    isLoading,
-    isRefetching,
-    refetch,
-    isError,
-    error,
-  } = useQuery<any[]>({
+  const { data, isLoading, isRefetching, refetch, isError, error } = useQuery<any[]>({
     queryKey: ["paiements", id],
-    queryFn: async () => {
-      try {
-        const data: any[] = await paiementService.getPaiements(id);
-        return data;
-      } catch (error) {
-        return [];
-      }
-    },
+    queryFn: () => paiementService.getPaiements(id),
+    enabled: !!userInfo?.id,
   });
 
-  const paiements: Paiement[] = useMemo(() => {
-    if (!paiementsData) return [];
-    return paiementsData.map((item) => ({
-      id: item.id,
-      idP: item.idP,
-      montant: Number(item.montant),
-      mois: item.mois,
-      date: item.date,
-      anneeScolaire: item.anneeScolaire,
-      heure: item.heure,
-    }));
-  }, [paiementsData]);
+  const paiements: Paiement[] = useMemo(
+    () =>
+      (data ?? [])
+        .map((item) => ({
+          id: item.id,
+          montant: Number(item.montant),
+          mois: item.mois,
+          date: item.date,
+          anneeScolaire: item.anneeScolaire,
+          heure: item.heure,
+        }))
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+    [data],
+  );
 
-  const total = useMemo(
-    () => paiements.reduce((somme, p) => somme + (p.montant || 0), 0),
+  const annees = useMemo(
+    () => Array.from(new Set(paiements.map((p) => p.anneeScolaire))).filter(Boolean),
     [paiements],
   );
 
-  const renderPaiement = ({ item }: { item: Paiement }) => (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.iconWrapper}>
-          <Wallet size={20} color={COLORS.primary} />
-        </View>
-        <View style={styles.cardHeaderInfo}>
-          <Text style={styles.month}>{formatMois(item.mois)}</Text>
-          <Text style={styles.amount}>{formatMontant(item.montant)}</Text>
-        </View>
-      </View>
-
-      <View style={styles.divider} />
-
-      <View style={styles.detailsRow}>
-        <View style={styles.detail}>
-          <Calendar size={14} color={COLORS.textSecondary} />
-          <Text style={styles.detailText}>{formatDate(item.date)}</Text>
-        </View>
-        <View style={styles.detail}>
-          <Clock size={14} color={COLORS.textSecondary} />
-          <Text style={styles.detailText}>{formatHeure(item.heure)}</Text>
-        </View>
-      </View>
-
-      <View style={[styles.detail, { marginTop: SIZES.spaceSM }]}>
-        <GraduationCap size={14} color={COLORS.textSecondary} />
-        <Text style={styles.detailText}>
-          Année scolaire : {item.anneeScolaire}
-        </Text>
-      </View>
-    </View>
-  );
-
-  if (isError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork = error.message === "NETWORK_ERROR" || !error;
-
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={error.message}
-        onRetry={() => refetch()}
-      />
-    );
-  }
+  const list = annee === "all" ? paiements : paiements.filter((p) => p.anneeScolaire === annee);
+  const total = list.reduce((s, p) => s + (p.montant || 0), 0);
 
   return (
-    <ThemedView style={styles.container}>
-      <ThemeHarder
-        title="Historique des paiements"
-        onBackPress={() => navigation.goBack()}
-        style={{ marginTop: -32 }}
-      />
-      <FlatList
-        data={paiements}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={renderPaiement}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => {
-              refetch();
-            }}
-            colors={[COLORS.primary]}
-          />
-        }
-        ListHeaderComponent={
-          <View>
-            <Text style={styles.subtitle}>
-              Consultez la liste de vos paiements.
-            </Text>
-
-            {paiements.length > 0 && (
-              <View style={styles.summaryCard}>
-                <View style={styles.stat}>
-                  <Text style={styles.statValue}>{paiements.length}</Text>
-                  <Text style={styles.statLabel}>Paiements</Text>
-                </View>
-                <View style={styles.stat}>
-                  <Text style={[styles.statValue, { color: COLORS.success }]}>
-                    {formatMontant(total)}
-                  </Text>
-                  <Text style={styles.statLabel}>Total perçu</Text>
-                </View>
-              </View>
-            )}
+    <View style={styles.container}>
+      <AppHeader title="Historique de paie" onBack={() => navigation.goBack()}>
+        <View style={styles.totalCard}>
+          <AppText variant="caption" color="rgba(255,255,255,0.85)">
+            Total {annee === "all" ? "perçu" : annee}
+          </AppText>
+          <AppText style={styles.total} color={COLORS.white}>
+            {formatMontant(total)}
+          </AppText>
+          <AppText variant="caption" color="rgba(255,255,255,0.85)">
+            {list.length} paiement(s)
+          </AppText>
+        </View>
+        {annees.length > 1 && (
+          <View style={{ marginTop: SIZES.spaceMD }}>
+            <Chips
+              onDark
+              value={annee}
+              onChange={setAnnee}
+              options={[
+                { value: "all", label: "Tout" },
+                ...annees.map((a) => ({ value: a, label: a })),
+              ]}
+            />
           </View>
-        }
-        ListEmptyComponent={
-          isLoading ? (
-            <View style={styles.emptyState}>
-              <ActivityIndicator size="large" color={COLORS.primary} />
-              <Text style={styles.emptyText}>Chargement...</Text>
-            </View>
-          ) : (
-            <View style={styles.emptyState}>
-              <Wallet size={36} color={COLORS.textMuted} />
-              <Text style={styles.emptyTitle}>Aucun paiement</Text>
-              <Text style={styles.emptyText}>
-                Aucun paiement n'a encore été enregistré.
-              </Text>
-            </View>
-          )
-        }
-      />
-    </ThemedView>
+        )}
+      </AppHeader>
+
+      {isError ? (
+        <ErrorState
+          isNetworkError={isNetworkError(error)}
+          message={getErrorMessage(error)}
+          onRetry={() => refetch()}
+        />
+      ) : (
+        <FlatList
+          data={list}
+          keyExtractor={(item) => String(item.id)}
+          contentContainerStyle={[
+            styles.list,
+            { paddingBottom: insets.bottom + SIZES.spaceXL },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={() => {
+                refetch();
+              }}
+              colors={[COLORS.primary]}
+              tintColor={COLORS.primary}
+            />
+          }
+          renderItem={({ item }) => (
+            <Card style={styles.card}>
+              <IconBox icon={Wallet} color={COLORS.success} size={46} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <View style={styles.cardTop}>
+                  <AppText variant="subtitle">{formatMois(item.mois)}</AppText>
+                  <AppText weight="800" color={COLORS.success}>
+                    {formatMontant(item.montant)}
+                  </AppText>
+                </View>
+                <View style={styles.meta}>
+                  <Calendar size={13} color={COLORS.textSecondary} />
+                  <AppText variant="caption">{formatDate(item.date)}</AppText>
+                  <Clock size={13} color={COLORS.textSecondary} style={{ marginLeft: 8 }} />
+                  <AppText variant="caption">{formatHeure(item.heure)}</AppText>
+                </View>
+                <AppText variant="caption">Année {item.anneeScolaire}</AppText>
+              </View>
+            </Card>
+          )}
+          ListEmptyComponent={
+            isLoading ? (
+              <LoadingState label="Chargement des paiements..." />
+            ) : (
+              <EmptyState
+                icon={Wallet}
+                title="Aucun paiement"
+                message="Vos paiements apparaîtront ici dès qu'ils seront enregistrés."
+              />
+            )
+          }
+        />
+      )}
+    </View>
   );
 };
 
 export default HistoriquePaieScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  listContent: {
-    paddingHorizontal: SIZES.spaceLG,
-    paddingBottom: SIZES.space2XL,
-  },
-  subtitle: {
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-    marginBottom: SIZES.spaceLG,
-    marginTop: SIZES.spaceMD,
-  },
-  summaryCard: {
-    flexDirection: "row",
-    justifyContent: "space-around",
+  container: { flex: 1, backgroundColor: COLORS.background },
+  totalCard: {
     padding: SIZES.spaceLG,
-    marginBottom: SIZES.spaceLG,
     borderRadius: SIZES.radiusLG,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.small,
+    backgroundColor: "rgba(255,255,255,0.14)",
   },
-  stat: {
-    alignItems: "center",
-    gap: SIZES.spaceXS,
-  },
-  statValue: {
-    fontSize: SIZES.textXL,
-    fontWeight: 700,
-    color: COLORS.text,
-  },
-  statLabel: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-  card: {
-    padding: SIZES.spaceMD,
-    marginBottom: SIZES.spaceMD,
-    backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.small,
-  },
-  cardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SIZES.spaceMD,
-  },
-  iconWrapper: {
-    width: 40,
-    height: 40,
-    borderRadius: SIZES.radiusFull,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cardHeaderInfo: {
-    flex: 1,
-  },
-  month: {
-    fontSize: SIZES.textSM,
-    fontWeight: 600,
-    color: COLORS.textSecondary,
-  },
-  amount: {
-    marginTop: 2,
-    fontSize: SIZES.textLG,
-    fontWeight: 700,
-    color: COLORS.text,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.border,
-    marginVertical: SIZES.spaceMD,
-  },
-  detailsRow: {
+  total: { fontSize: 28, fontWeight: "800", marginVertical: 2 },
+  list: { padding: SIZES.spaceLG, gap: SIZES.spaceMD },
+  card: { flexDirection: "row", gap: SIZES.spaceMD },
+  cardTop: {
     flexDirection: "row",
     justifyContent: "space-between",
-  },
-  detail: {
-    flexDirection: "row",
     alignItems: "center",
-    gap: SIZES.spaceXS,
+    gap: SIZES.spaceSM,
   },
-  detailText: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-  emptyState: {
-    alignItems: "center",
-    paddingVertical: SIZES.space2XL,
-    paddingHorizontal: SIZES.spaceLG,
-  },
-  emptyTitle: {
-    marginTop: SIZES.spaceMD,
-    fontSize: SIZES.textMD,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-  emptyText: {
-    marginTop: SIZES.spaceXS,
-    textAlign: "center",
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-  },
+  meta: { flexDirection: "row", alignItems: "center", gap: 4 },
 });

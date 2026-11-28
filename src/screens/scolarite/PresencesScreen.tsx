@@ -1,709 +1,375 @@
-import { Check, ChevronDown, CircleX, Save, Users } from "lucide-react-native";
-import { useCallback, useMemo, useState } from "react";
+import { useNavigation } from "@react-navigation/native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+  BookOpen,
+  Check,
+  CheckCheck,
+  GraduationCap,
+  Save,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react-native";
+import { useMemo, useState } from "react";
+import { Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ErrorState } from "@/components/ErrorState";
-import ThemeHarder from "@/components/theme-hearder";
-import { ThemedView } from "@/components/themed-view";
+import {
+  AppHeader,
+  AppText,
+  Avatar,
+  Button,
+  Card,
+  EmptyState,
+  LoadingState,
+  SelectField,
+  SelectOption,
+} from "@/components/ui";
 import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
+import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
 import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
 import affectationService from "@/services/affectation.service";
 import otherService from "@/services/other.service";
-import studentService from "@/services/student.service";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import studentService, { StudentType } from "@/services/student.service";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
-type Classe = {
-  id: number;
-  nom: string;
+// date du jour en heure locale, format AAAA-MM-JJ
+// (toISOString() est en UTC et peut donner la veille ou le lendemain)
+const todayLocal = () => {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
 };
-
-type Matiere = {
-  id: number;
-  nom: string;
-};
-
-type Eleve = {
-  id: number;
-  nom: string;
-  prenom: string;
-};
-
-type StatutPresence = "present" | "absent";
 
 const PresencesScreen = () => {
   const navigation = useNavigation<ScolariteStackNavigationProp>();
-
-  const [selectedClasse, setSelectedClasse] = useState<Classe | null>(null);
-  const [selectedMatiere, setSelectedMatiere] = useState<Matiere | null>(null);
-  const [statuts, setStatuts] = useState<Record<number, StatutPresence>>({});
-  const [classePickerOpen, setClassePickerOpen] = useState(false);
-  const [matierePickerOpen, setMatierePickerOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [annee, setAnnee] = useState("2025-2026");
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const annee = useAnneeScolaire();
   const { userInfo } = useAuth();
-  useFocusEffect(
-    useCallback(() => {
-      const load = async () => {
-        const ecole = await AsyncStorage.getItem("anneeScolaire");
-        setAnnee(ecole || "");
-      };
-      load();
-    }, []),
-  );
-  // Charger périodes + affectations
-  const {
-    data: affectationsData,
-    isLoading: isAffectationsLoading,
-    isError,
-    error,
-    refetch,
-  } = useQuery<any[]>({
+
+  const [classeId, setClasseId] = useState("");
+  const [matiere, setMatiere] = useState("");
+  const [absents, setAbsents] = useState<Set<number>>(new Set());
+  const [loading, setLoading] = useState(false);
+
+  const affectationsQuery = useQuery({
     queryKey: ["affectations", Number(userInfo?.id)],
-    queryFn: async () => {
-      try {
-        const data: any[] = await affectationService.getAffectations(
-          Number(userInfo?.id),
-        );
-        return data;
-      } catch (error) {
-        return [];
-      }
-    },
-  });
-  const classesFormated: Classe[] = useMemo(() => {
-    if (!affectationsData) return [];
-    return affectationsData.map((item) => ({
-      id: item.idC,
-      nom: item.name,
-    }));
-  }, [affectationsData]);
-
-  const matieres = useMemo(() => {
-    if (!selectedClasse) return [];
-    if (!affectationsData) return [];
-    return affectationsData
-      .filter((item) => item.idC === selectedClasse.id)
-      .map((item) => ({
-        id: item.id,
-        nom: item.matiere,
-      }));
-  }, [affectationsData, selectedClasse]);
-  console.log(matieres, classesFormated);
-  const {
-    data: studentsData,
-    isLoading: isStudentsLoading,
-    isError: isStudentError,
-  } = useQuery<any[]>({
-    queryKey: ["student", selectedClasse?.id, annee, selectedMatiere?.id],
-    queryFn: async () => {
-      if (!selectedClasse || !selectedMatiere) {
-        return [];
-      }
-
-      try {
-        const data: any[] = await studentService.getStudents(
-          selectedClasse.id,
-          annee,
-        );
-        return data;
-      } catch (error) {
-        return [];
-      }
-    },
+    queryFn: () => affectationService.getAffectations(Number(userInfo?.id)),
+    enabled: !!userInfo?.id,
   });
 
-  const elevesFormated: Eleve[] = useMemo(() => {
-    if (!studentsData) return [];
-    return studentsData.map((item) => ({
-      id: item.id,
-      nom: item.nom,
-      prenom: item.prenom,
-    }));
-  }, [studentsData]);
+  // une affectation = une matière dans une classe : on dédoublonne les classes
+  const classes: SelectOption[] = useMemo(() => {
+    const map = new Map<string, SelectOption>();
+    (affectationsQuery.data ?? []).forEach((a) => {
+      const value = String(a.idC);
+      if (!map.has(value)) map.set(value, { value, label: a.name, hint: a.niveau });
+    });
+    return Array.from(map.values());
+  }, [affectationsQuery.data]);
 
-  const presents = elevesFormated.filter(
-    (eleve) => (statuts[eleve.id] ?? "present") === "present",
-  ).length;
+  const matieres: SelectOption[] = useMemo(
+    () =>
+      (affectationsQuery.data ?? [])
+        .filter((a) => String(a.idC) === classeId)
+        .map((a) => ({ value: String(a.matiere), label: a.matiere })),
+    [affectationsQuery.data, classeId],
+  );
 
-  const absents = elevesFormated.length - presents;
+  const studentsQuery = useQuery({
+    queryKey: ["eleves", Number(classeId), annee],
+    queryFn: () => studentService.getStudents(Number(classeId), annee),
+    enabled: !!classeId && !!matiere && !!annee,
+  });
 
-  const handleClasse = (classe: Classe) => {
-    setSelectedClasse(classe);
-    setSelectedMatiere(null);
-    setStatuts({});
-    setClassePickerOpen(false);
-    setMatierePickerOpen(false);
+  const eleves = useMemo(
+    () =>
+      [...(studentsQuery.data ?? [])].sort((a, b) =>
+        `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`),
+      ),
+    [studentsQuery.data],
+  );
+
+  const handleClasse = (value: string) => {
+    setClasseId(value);
+    const list = (affectationsQuery.data ?? []).filter((a) => String(a.idC) === value);
+    setMatiere(list.length === 1 ? String(list[0].matiere) : "");
+    setAbsents(new Set());
   };
 
-  const handleMatiere = (matiere: Matiere) => {
-    setSelectedMatiere(matiere);
-    setStatuts({});
-    setMatierePickerOpen(false);
-  };
-
-  const handleStatut = (id: number, statut: StatutPresence) => {
-    setStatuts((prev) => ({ ...prev, [id]: statut }));
-  };
+  const toggle = (id: number) =>
+    setAbsents((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const handleSave = async () => {
-    setLoading(true);
-    let absences = [];
-    for (const eleve of elevesFormated) {
-      if (statuts[eleve.id] === "absent") {
-        absences.push({
-          id: eleve.id,
-          statut: "absent",
-        });
-      }
+    if (!classeId || !matiere) return;
+
+    // seules les absences sont enregistrées côté serveur
+    const list = eleves
+      .filter((e) => absents.has(e.id))
+      .map((e) => ({ id: e.id, statut: "absent" }));
+
+    if (list.length === 0) {
+      Alert.alert(
+        "Appel terminé",
+        "Tous les élèves sont présents : aucune absence à enregistrer.",
+        [{ text: "OK", onPress: () => navigation.goBack() }],
+      );
+      return;
     }
 
-    const form = {
-      matiere: selectedMatiere?.nom,
-      classe: selectedClasse?.id,
-      annee: annee,
-      date: new Date().toISOString().split("T")[0],
-    };
+    setLoading(true);
     try {
-      await otherService.createPresence(absences, form);
-      setLoading(false);
-      Alert.alert("Succès", "Les présences ont été enregistrées avec succès.", [
+      await otherService.createPresence(list, {
+        matiere,
+        classe: Number(classeId),
+        annee,
+        date: todayLocal(),
+      });
+      queryClient.invalidateQueries({ queryKey: ["presences"] });
+      Alert.alert("Appel enregistré", `${list.length} absence(s) enregistrée(s).`, [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);
     } catch (error) {
+      // on reste sur l'écran pour ne pas perdre l'appel
+      Alert.alert("Erreur lors de l'enregistrement", getErrorMessage(error));
+    } finally {
       setLoading(false);
-      Alert.alert("Erreur", "Erreur lors de l'enregistrement des présences.", [
-        {
-          text: "OK",
-          onPress: () => navigation.goBack(),
-        },
-      ]);
     }
   };
 
-  const renderEleve = ({ item, index }: { item: Eleve; index: number }) => {
-    const statut = statuts[item.id] ?? "present";
-
+  const renderEleve = ({ item }: { item: StudentType }) => {
+    const absent = absents.has(item.id);
     return (
-      <View style={styles.studentRow}>
-        <View style={styles.studentIdentity}>
-          <View style={styles.studentNumber}>
-            <Text style={styles.studentNumberText}>{index + 1}</Text>
-          </View>
-
-          <View style={styles.studentInfo}>
-            <Text style={styles.studentName}>{item.nom}</Text>
-            <Text style={styles.studentFirstName}>{item.prenom}</Text>
-          </View>
+      <Pressable
+        onPress={() => toggle(item.id)}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: !absent }}
+        accessibilityLabel={`${item.prenom} ${item.nom} : ${absent ? "absent" : "présent"}`}
+        style={({ pressed }) => [
+          styles.row,
+          absent && styles.rowAbsent,
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <Avatar name={`${item.prenom} ${item.nom}`} size={40} />
+        <View style={{ flex: 1 }}>
+          <AppText variant="subtitle" numberOfLines={1}>
+            {item.nom} {item.prenom}
+          </AppText>
+          <AppText variant="caption" color={absent ? COLORS.danger : COLORS.success}>
+            {absent ? "Absent" : "Présent"}
+          </AppText>
         </View>
-
-        <View style={styles.statusSelector}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Marquer ${item.prenom} ${item.nom} présent`}
-            onPress={() => handleStatut(item.id, "present")}
-            style={[
-              styles.statusButton,
-              statut === "present" && styles.presentSelected,
-            ]}
-          >
-            <Check
-              size={15}
-              color={statut === "present" ? COLORS.white : COLORS.success}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                statut === "present" && styles.selectedStatusText,
-              ]}
-            >
-              Présent
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Marquer ${item.prenom} ${item.nom} absent`}
-            onPress={() => handleStatut(item.id, "absent")}
-            style={[
-              styles.statusButton,
-              statut === "absent" && styles.absentSelected,
-            ]}
-          >
-            <CircleX
-              size={15}
-              color={statut === "absent" ? COLORS.white : COLORS.danger}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                statut === "absent" && styles.selectedStatusText,
-              ]}
-            >
-              Absent
-            </Text>
-          </Pressable>
+        <View style={[styles.toggle, absent ? styles.toggleAbsent : styles.togglePresent]}>
+          {absent ? (
+            <X size={20} color={COLORS.white} />
+          ) : (
+            <Check size={20} color={COLORS.white} />
+          )}
         </View>
-      </View>
+      </Pressable>
     );
   };
 
-  if (isError || isStudentError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork = error?.message === "NETWORK_ERROR" || !error;
-
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={error?.message}
-        onRetry={() => refetch()}
-      />
-    );
-  }
+  const queryError = affectationsQuery.error ?? studentsQuery.error;
+  const ready = !!classeId && !!matiere;
+  const presents = eleves.length - absents.size;
+  const dateLabel = new Date().toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
   return (
-    <ThemedView style={styles.container}>
-      <ThemeHarder
-        title="Présences"
-        onBackPress={() => navigation.goBack()}
-        style={{ marginTop: -32 }}
-      />
-      <ScrollView
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
+    <View style={styles.container}>
+      <AppHeader
+        title="Faire l'appel"
+        subtitle={dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1)}
+        onBack={() => navigation.goBack()}
       >
-        {/* ListHeaderComponent */}
-        <View>
-          <Text style={styles.subtitle}>
-            Suivez les présences de vos élèves.
-          </Text>
-
-          <Text style={styles.label}>Classe</Text>
-          <Pressable
-            style={styles.dropdown}
-            onPress={() => {
-              setClassePickerOpen((open) => !open);
-              setMatierePickerOpen(false);
-            }}
-          >
-            <Text
-              style={[
-                styles.dropdownText,
-                !selectedClasse && styles.placeholder,
-              ]}
-            >
-              {selectedClasse?.nom ?? "Choisir une classe"}
-            </Text>
-            <ChevronDown size={20} color={COLORS.textSecondary} />
-          </Pressable>
-
-          {classePickerOpen && (
-            <View style={styles.optionsList}>
-              {classesFormated.map((classe) => (
-                <Pressable
-                  key={classe.id}
-                  style={styles.option}
-                  onPress={() => handleClasse(classe)}
-                >
-                  <Text style={styles.optionText}>{classe.nom}</Text>
-                </Pressable>
-              ))}
+        {ready && eleves.length > 0 && (
+          <View style={styles.stats}>
+            <View style={styles.stat}>
+              <AppText variant="title" color={COLORS.white}>
+                {presents}
+              </AppText>
+              <AppText variant="caption" color="rgba(255,255,255,0.85)">
+                Présents
+              </AppText>
             </View>
-          )}
-
-          {selectedClasse && (
-            <>
-              <Text style={styles.label}>Matière</Text>
-              <Pressable
-                style={styles.dropdown}
-                onPress={() => {
-                  setMatierePickerOpen((open) => !open);
-                  setClassePickerOpen(false);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.dropdownText,
-                    !selectedMatiere && styles.placeholder,
-                  ]}
-                >
-                  {selectedMatiere?.nom ?? "Choisir une matière"}
-                </Text>
-                <ChevronDown size={20} color={COLORS.textSecondary} />
-              </Pressable>
-
-              {matierePickerOpen && (
-                <View style={styles.optionsList}>
-                  {matieres.map((matiere) => (
-                    <Pressable
-                      key={matiere.id}
-                      style={styles.option}
-                      onPress={() => handleMatiere(matiere)}
-                    >
-                      <Text style={styles.optionText}>{matiere.nom}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-            </>
-          )}
-
-          {selectedClasse && selectedMatiere && (
-            <>
-              <View style={styles.summaryCard}>
-                <View style={styles.summaryHeader}>
-                  <Users size={20} color={COLORS.primary} />
-                  <Text style={styles.summaryTitle}>
-                    {selectedClasse.nom} · {selectedMatiere.nom}
-                  </Text>
-                </View>
-
-                <View style={styles.statsRow}>
-                  <View style={styles.stat}>
-                    <Text style={styles.statValue}>
-                      {elevesFormated.length}
-                    </Text>
-                    <Text style={styles.statLabel}>Élèves</Text>
-                  </View>
-                  <View style={styles.stat}>
-                    <Text style={[styles.statValue, { color: COLORS.success }]}>
-                      {presents}
-                    </Text>
-                    <Text style={styles.statLabel}>Présents</Text>
-                  </View>
-                  <View style={styles.stat}>
-                    <Text style={[styles.statValue, { color: COLORS.danger }]}>
-                      {absents}
-                    </Text>
-                    <Text style={styles.statLabel}>Absents</Text>
-                  </View>
-                </View>
-              </View>
-
-              <Text style={styles.sectionTitle}>Liste des élèves</Text>
-              <Text style={styles.helperText}>
-                Tous les élèves sont présents par défaut.
-              </Text>
-            </>
-          )}
-        </View>
-
-        {/* data + renderItem */}
-        {elevesFormated.length > 0 &&
-          elevesFormated.map((item, index) => (
-            <View key={String(item.id)}>{renderEleve({ item, index })}</View>
-          ))}
-        {isStudentsLoading && (
-          <ActivityIndicator
-            size="large"
-            color={COLORS.primary}
-            style={{ marginTop: 20 }}
-          />
-        )}
-        {/* ListEmptyComponent */}
-        {elevesFormated.length === 0 && (
-          <View style={styles.emptyState}>
-            <Users size={36} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>
-              {!selectedClasse
-                ? "Choisissez une classe"
-                : !selectedMatiere
-                  ? "Choisissez une matière"
-                  : "Aucun élève"}
-            </Text>
-            <Text style={styles.emptyText}>
-              {!selectedClasse
-                ? "Sélectionnez une classe pour continuer."
-                : !selectedMatiere
-                  ? "Sélectionnez la matière enseignée."
-                  : "Aucun élève trouvé dans cette classe."}
-            </Text>
+            <View style={styles.statDivider} />
+            <View style={styles.stat}>
+              <AppText variant="title" color={COLORS.white}>
+                {absents.size}
+              </AppText>
+              <AppText variant="caption" color="rgba(255,255,255,0.85)">
+                Absents
+              </AppText>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.stat}>
+              <AppText variant="title" color={COLORS.white}>
+                {eleves.length}
+              </AppText>
+              <AppText variant="caption" color="rgba(255,255,255,0.85)">
+                Élèves
+              </AppText>
+            </View>
           </View>
         )}
-      </ScrollView>
-      {selectedClasse && selectedMatiere && (
-        <View style={styles.bottomContainer}>
-          <Pressable
-            onPress={handleSave}
-            style={({ pressed }) => [
-              styles.saveButton,
-              pressed && styles.saveButtonPressed,
-            ]}
-          >
-            <Save size={SIZES.iconMD} color={COLORS.white} />
+      </AppHeader>
 
-            <Text style={styles.saveButtonText}>Enregistrer les notes</Text>
-          </Pressable>
+      {queryError ? (
+        <ErrorState
+          isNetworkError={isNetworkError(queryError)}
+          message={getErrorMessage(queryError)}
+          onRetry={() => {
+            affectationsQuery.refetch();
+            if (ready) studentsQuery.refetch();
+          }}
+        />
+      ) : (
+        <FlatList
+          data={ready ? eleves : []}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderEleve}
+          contentContainerStyle={[styles.list, ready && { paddingBottom: 120 }]}
+          showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            <View>
+              <Card style={{ marginBottom: SIZES.spaceMD }}>
+                <SelectField
+                  label="Classe"
+                  placeholder="Choisir une classe"
+                  icon={GraduationCap}
+                  value={classeId}
+                  options={classes}
+                  onChange={handleClasse}
+                  emptyMessage="Aucune classe affectée"
+                />
+                <SelectField
+                  label="Matière"
+                  placeholder={classeId ? "Choisir une matière" : "Choisissez d'abord la classe"}
+                  icon={BookOpen}
+                  value={matiere}
+                  options={matieres}
+                  onChange={(v) => {
+                    setMatiere(v);
+                    setAbsents(new Set());
+                  }}
+                  disabled={!classeId}
+                />
+              </Card>
+              {ready && eleves.length > 0 && (
+                <View style={styles.listHeader}>
+                  <AppText variant="caption" style={{ flex: 1 }}>
+                    Touchez un élève pour le marquer absent.
+                  </AppText>
+                  {absents.size > 0 && (
+                    <Button
+                      title="Tous présents"
+                      icon={CheckCheck}
+                      variant="ghost"
+                      compact
+                      onPress={() => setAbsents(new Set())}
+                    />
+                  )}
+                </View>
+              )}
+            </View>
+          }
+          ListEmptyComponent={
+            !ready ? (
+              <EmptyState
+                icon={UserCheck}
+                title="Choisissez la classe"
+                message="Sélectionnez la classe et la matière pour afficher la liste d'appel."
+              />
+            ) : studentsQuery.isLoading || !annee ? (
+              <LoadingState label="Chargement des élèves..." />
+            ) : (
+              <EmptyState icon={Users} title="Aucun élève dans cette classe" />
+            )
+          }
+        />
+      )}
+
+      {ready && eleves.length > 0 && (
+        <View style={[styles.footer, { paddingBottom: insets.bottom + SIZES.spaceMD }]}>
+          <Button
+            title={
+              absents.size > 0
+                ? `Enregistrer ${absents.size} absence(s)`
+                : "Valider l'appel"
+            }
+            icon={Save}
+            onPress={handleSave}
+            loading={loading}
+          />
         </View>
       )}
-      {loading && (
-        <View style={styles.overlay}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-        </View>
-      )}
-    </ThemedView>
+    </View>
   );
 };
 
 export default PresencesScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
+  container: { flex: 1, backgroundColor: COLORS.background },
+  stats: {
+    flexDirection: "row",
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusLG,
+    backgroundColor: "rgba(255,255,255,0.14)",
   },
-  subtitle: {
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-    marginBottom: SIZES.spaceLG,
-    marginTop: SIZES.spaceMD,
-  },
-  label: {
-    fontSize: SIZES.textSM,
-    fontWeight: 600,
-    color: COLORS.text,
-    marginBottom: SIZES.spaceSM,
-    marginTop: SIZES.spaceSM,
-  },
-  dropdown: {
-    minHeight: SIZES.inputHeight,
-    borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: SIZES.spaceLG,
+  stat: { flex: 1, alignItems: "center" },
+  statDivider: { width: 1, backgroundColor: "rgba(255,255,255,0.25)" },
+  list: { padding: SIZES.spaceLG, gap: SIZES.spaceSM },
+  listHeader: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    marginBottom: SIZES.spaceXS,
+    minHeight: 40,
   },
-  dropdownText: {
-    fontSize: SIZES.textMD,
-    color: COLORS.text,
-  },
-  placeholder: {
-    color: COLORS.textMuted,
-  },
-  optionsList: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    marginTop: SIZES.spaceXS,
-    overflow: "hidden",
-    ...SHADOWS.small,
-  },
-  option: {
-    paddingHorizontal: SIZES.spaceLG,
-    paddingVertical: SIZES.spaceMD,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  optionText: {
-    fontSize: SIZES.textMD,
-    color: COLORS.text,
-  },
-  summaryCard: {
-    marginTop: SIZES.spaceXL,
-    padding: SIZES.spaceLG,
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.spaceMD,
+    padding: SIZES.spaceMD,
     borderRadius: SIZES.radiusLG,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.small,
   },
-  summaryHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SIZES.spaceSM,
-    marginBottom: SIZES.spaceLG,
-  },
-  summaryTitle: {
-    flex: 1,
-    fontSize: SIZES.textMD,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-  statsRow: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-  },
-  stat: {
-    alignItems: "center",
-    gap: SIZES.spaceXS,
-  },
-  statValue: {
-    fontSize: SIZES.textXL,
-    fontWeight: 700,
-    color: COLORS.text,
-  },
-  statLabel: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-  sectionTitle: {
-    marginTop: SIZES.spaceXL,
-    fontSize: SIZES.textLG,
-    fontWeight: 700,
-    color: COLORS.text,
-  },
-  helperText: {
-    marginTop: SIZES.spaceXS,
-    marginBottom: SIZES.spaceMD,
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-  listContent: {
-    paddingHorizontal: SIZES.spaceLG,
-    paddingBottom: 100,
-  },
-  studentRow: {
-    minHeight: 76,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: SIZES.spaceSM,
-    paddingVertical: SIZES.spaceMD,
-    paddingHorizontal: SIZES.spaceMD,
-    marginBottom: SIZES.spaceSM,
-    backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  studentIdentity: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SIZES.spaceSM,
-  },
-  studentNumber: {
-    width: 30,
-    height: 30,
-    borderRadius: SIZES.radiusFull,
-    backgroundColor: COLORS.primaryLight,
+  rowAbsent: { backgroundColor: COLORS.dangerLight, borderColor: "#FCA5A5" },
+  toggle: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
-  studentNumberText: {
-    fontSize: SIZES.textXS,
-    fontWeight: 600,
-    color: COLORS.primary,
-  },
-  studentInfo: {
-    flex: 1,
-  },
-  studentName: {
-    fontSize: SIZES.textSM,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-  studentFirstName: {
-    marginTop: 2,
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-  statusSelector: {
-    flexDirection: "row",
-    gap: SIZES.spaceXS,
-  },
-  statusButton: {
-    minHeight: 36,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    paddingHorizontal: SIZES.spaceSM,
-    borderRadius: SIZES.radiusSM,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  presentSelected: {
-    backgroundColor: COLORS.success,
-    borderColor: COLORS.success,
-  },
-  absentSelected: {
-    backgroundColor: COLORS.danger,
-    borderColor: COLORS.danger,
-  },
-  statusText: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: COLORS.textSecondary,
-  },
-  selectedStatusText: {
-    color: COLORS.white,
-  },
-  emptyState: {
-    alignItems: "center",
-    paddingVertical: SIZES.space2XL,
-    paddingHorizontal: SIZES.spaceLG,
-  },
-  emptyTitle: {
-    marginTop: SIZES.spaceMD,
-    fontSize: SIZES.textMD,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-  emptyText: {
-    marginTop: SIZES.spaceXS,
-    textAlign: "center",
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-  },
-
-  bottomContainer: {
+  togglePresent: { backgroundColor: COLORS.success },
+  toggleAbsent: { backgroundColor: COLORS.danger },
+  footer: {
     position: "absolute",
-    bottom: 0,
     left: 0,
     right: 0,
+    bottom: 0,
+    paddingHorizontal: SIZES.spaceLG,
+    paddingTop: SIZES.spaceMD,
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    padding: SIZES.spaceMD,
-    paddingBottom: SIZES.spaceLG,
-  },
-
-  saveButton: {
-    height: SIZES.buttonHeight,
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusMD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: SIZES.spaceSM,
-    ...SHADOWS.small,
-  },
-
-  saveButtonPressed: {
-    backgroundColor: COLORS.primaryDark,
-  },
-
-  saveButtonText: {
-    fontSize: SIZES.textMD,
-    fontWeight: 500,
-    color: COLORS.white,
-  },
-  overlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    width: "100%",
-    height: "100%",
-    zIndex: 10000,
-    backgroundColor: "#33333386",
-    justifyContent: "center",
-    alignItems: "center",
+    ...SHADOWS.medium,
   },
 });

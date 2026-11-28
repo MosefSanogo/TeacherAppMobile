@@ -1,19 +1,27 @@
+// =====================================================
+// Thème EduQ — moderne et clair
+// Une seule source pour les couleurs, tailles, arrondis et ombres.
+// =====================================================
+
 export const COLORS = {
   primary: "#2563EB",
-  primaryDark: "#1D4ED8",
+  primaryDark: "#1E40AF",
   primaryLight: "#DBEAFE",
+  primarySoft: "#EFF6FF",
 
   secondary: "#0F766E",
   secondaryLight: "#CCFBF1",
 
-  background: "#F8FAFC",
+  background: "#F3F6FB",
   surface: "#FFFFFF",
+  surfaceMuted: "#F8FAFC",
 
   text: "#0F172A",
   textSecondary: "#64748B",
   textMuted: "#94A3B8",
 
   border: "#E2E8F0",
+  borderStrong: "#CBD5E1",
 
   success: "#16A34A",
   successLight: "#DCFCE7",
@@ -27,9 +35,16 @@ export const COLORS = {
   info: "#0284C7",
   infoLight: "#E0F2FE",
 
+  purple: "#7C3AED",
+  purpleLight: "#EDE9FE",
+
   white: "#FFFFFF",
   black: "#000000",
+  overlay: "rgba(15, 23, 42, 0.45)",
 };
+
+// Dégradé des en-têtes
+export const GRADIENT = ["#2563EB", "#1E40AF"] as const;
 
 export const SIZES = {
   // Typographie
@@ -55,9 +70,9 @@ export const SIZES = {
   spaceXL: 24,
   space2XL: 32,
 
-  // Dimensions
-  buttonHeight: 48,
-  inputHeight: 48,
+  // Dimensions (zones tactiles d'au moins 48 px)
+  buttonHeight: 52,
+  inputHeight: 52,
   headerHeight: 56,
   tabBarHeight: 64,
 
@@ -65,7 +80,7 @@ export const SIZES = {
   radiusSM: 8,
   radiusMD: 12,
   radiusLG: 16,
-  radiusXL: 20,
+  radiusXL: 22,
   radiusFull: 999,
 };
 
@@ -81,22 +96,22 @@ export const FONTWEIGHTS = {
   medium: 500,
   semibold: 600,
   bold: 700,
-};
+} as const;
 
 export const SHADOWS = {
   small: {
-    shadowColor: "#000000",
+    shadowColor: "#0F172A",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 3,
-    elevation: 2,
+    elevation: 1,
   },
 
   medium: {
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 3 },
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.08,
-    shadowRadius: 6,
+    shadowRadius: 14,
     elevation: 4,
   },
 };

@@ -1,8 +1,13 @@
+import { setUnauthorizedHandler } from "@/services/api";
+import { unregisterPushNotifications } from "@/services/push";
+import { getToken, removeToken, setToken } from "@/services/token-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useQueryClient } from "@tanstack/react-query";
 import { jwtDecode } from "jwt-decode";
 import React, {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -39,56 +44,67 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [userToken, setUserToken] = useState<string | null>(null);
   const [userInfo, setUserInfo] = useState<User | null>(null);
-  // Connexion
+  const queryClient = useQueryClient();
+
+  // Connexion : on enregistre d'abord le token (SecureStore), car
+  // l'intercepteur axios le relit à chaque requête.
   const login = async (token: string, userData: User): Promise<void> => {
-    setIsLoading(true);
-    setUserToken(token);
-    setUserInfo(userData);
-    await AsyncStorage.setItem("userToken", token);
+    await setToken(token);
     await AsyncStorage.setItem("userInfo", JSON.stringify(userData));
-    setIsLoading(false);
+    queryClient.clear();
+    setUserInfo(userData);
+    setUserToken(token);
   };
 
-  // Déconnexion
-  const logout = async (): Promise<void> => {
-    setIsLoading(true);
+  // Déconnexion (vide aussi le cache pour ne pas mélanger deux comptes)
+  const clearSession = useCallback(async () => {
     setUserToken(null);
     setUserInfo(null);
-    await AsyncStorage.removeItem("userToken");
-    await AsyncStorage.removeItem("userInfo");
-    setIsLoading(false);
+    queryClient.clear();
+    await removeToken().catch(() => {});
+    await AsyncStorage.removeItem("userInfo").catch(() => {});
+  }, [queryClient]);
+
+  // Déconnexion volontaire : on retire d'abord l'appareil des push
+  // (requête authentifiée), puis on efface la session.
+  const logout = async (): Promise<void> => {
+    await unregisterPushNotifications();
+    await clearSession();
   };
 
   // Vérification de la session au démarrage de l'application
-  const isLoggedIn = async (): Promise<void> => {
-    try {
-      setIsLoading(true);
-      const token = await AsyncStorage.getItem("userToken");
-      const data = await AsyncStorage.getItem("userInfo");
-
-      if (token && data) {
-        const decoded = jwtDecode<JwtPayload>(token);
-        const currentTime = Date.now() / 1000;
-        if (decoded.exp < currentTime) {
-          // Token expiré -> Nettoyage et déconnexion
-          await logout();
-        } else {
-          // Token valide
-          setUserToken(token);
-          setUserInfo(JSON.parse(data));
-        }
-      }
-    } catch (e) {
-      console.log(`Erreur de restauration de session : ${e}`);
-      await logout();
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    isLoggedIn();
-  }, []);
+    const restore = async () => {
+      try {
+        const token = await getToken();
+        const data = await AsyncStorage.getItem("userInfo");
+
+        if (token && data) {
+          const decoded = jwtDecode<JwtPayload>(token);
+          if (decoded.exp < Date.now() / 1000) {
+            await clearSession(); // token expiré
+          } else {
+            setUserToken(token);
+            setUserInfo(JSON.parse(data));
+          }
+        }
+      } catch (e) {
+        console.log(`Erreur de restauration de session : ${e}`);
+        await clearSession();
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    restore();
+  }, [clearSession]);
+
+  // Token expiré côté serveur (401) : retour à l'écran de connexion
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSession();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [clearSession]);
 
   return (
     <AuthContext.Provider

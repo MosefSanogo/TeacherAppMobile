@@ -1,7 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
 import { useMutation } from "@tanstack/react-query";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
 import {
+  AlertCircle,
   CalendarDays,
   Eye,
   EyeOff,
@@ -13,22 +15,21 @@ import {
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ThemedView } from "@/components/themed-view";
-import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
+import { AppText, Button, TextField } from "@/components/ui";
+import { COLORS, GRADIENT, SHADOWS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import authService from "@/services/auth.service";
 import { handleApiError } from "@/utils/handleApiError";
+
 const ANNEE_REGEX = /^\d{4}-\d{4}$/;
 
 // "20252026" -> "2025-2026"
@@ -45,82 +46,74 @@ const isAnneeValide = (value: string) => {
   return fin === debut + 1;
 };
 
+// Année scolaire probable : elle commence en septembre
+const anneeParDefaut = () => {
+  const now = new Date();
+  const debut = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${debut}-${debut + 1}`;
+};
+
 type Errors = {
   ecole?: string;
   anneeScolaire?: string;
-  username?: String;
+  username?: string;
   password?: string;
 };
 
 const LoginScreen = () => {
-  const navigation = useNavigation<any>();
   const { login } = useAuth();
+  const insets = useSafeAreaInsets();
   const [ecole, setEcole] = useState("");
-  const [anneeScolaire, setAnneeScolaire] = useState("");
+  const [anneeScolaire, setAnneeScolaire] = useState(anneeParDefaut);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState("");
-  useEffect(() => {
-    async function loadStoredData() {
-      try {
-        const savedAnnee = await AsyncStorage.getItem("anneeScolaire");
-        const savedecole = await AsyncStorage.getItem("ecole");
-        if (savedAnnee !== null) {
-          setAnneeScolaire(savedAnnee);
-        }
-        if (savedecole !== null) {
-          setEcole(savedecole);
-        }
-      } catch (error) {}
-    }
 
-    loadStoredData();
+  // École et année de la dernière connexion
+  useEffect(() => {
+    AsyncStorage.multiGet(["anneeScolaire", "ecole"])
+      .then(([[, annee], [, savedEcole]]) => {
+        if (annee) setAnneeScolaire(annee);
+        if (savedEcole) setEcole(savedEcole);
+      })
+      .catch(() => {});
   }, []);
+
   const loginMutation = useMutation({
     mutationFn: () =>
       authService.login({
         ecole: ecole.trim(),
-        username,
+        username: username.trim(),
         password,
       }),
     onSuccess: async (data: any) => {
-      await AsyncStorage.setItem("ecole", ecole);
-      await AsyncStorage.setItem("anneeScolaire", anneeScolaire);
-      if (data.user) {
+      await AsyncStorage.multiSet([
+        ["ecole", ecole.trim()],
+        ["anneeScolaire", anneeScolaire],
+      ]);
+      if (data?.token && data?.user) {
         await login(data.token, data.user);
+      } else {
+        setServerError("Réponse inattendue du serveur.");
       }
     },
-    onError: (error) => {
-      const apiError = handleApiError(error);
-
-      setServerError(apiError.message);
-    },
+    onError: (error) => setServerError(handleApiError(error).message),
   });
 
   const validate = () => {
     const newErrors: Errors = {};
-
-    if (!ecole.trim()) {
-      newErrors.ecole = "Le nom de l'école est obligatoire.";
-    }
-
+    if (!ecole.trim()) newErrors.ecole = "Indiquez le nom de votre école.";
     if (!anneeScolaire) {
-      newErrors.anneeScolaire = "L'année scolaire est obligatoire.";
+      newErrors.anneeScolaire = "Indiquez l'année scolaire.";
     } else if (!ANNEE_REGEX.test(anneeScolaire)) {
-      newErrors.anneeScolaire = "Format attendu : aaaa-aaaa (ex : 2025-2026).";
+      newErrors.anneeScolaire = "Format attendu : 2025-2026.";
     } else if (!isAnneeValide(anneeScolaire)) {
-      newErrors.anneeScolaire =
-        "La 2e année doit suivre la 1re (ex : 2025-2026).";
+      newErrors.anneeScolaire = "La 2e année doit suivre la 1re (ex : 2025-2026).";
     }
-    if (!username) {
-      newErrors.username = "Le nom d'utilisateur est obligatoire";
-    }
-    if (!password) {
-      newErrors.password = "Le mot de passe est obligatoire.";
-    }
-
+    if (!username.trim()) newErrors.username = "Indiquez votre identifiant.";
+    if (!password) newErrors.password = "Indiquez votre mot de passe.";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -131,277 +124,194 @@ const LoginScreen = () => {
     loginMutation.mutate();
   };
 
-  const isLoading = loginMutation.isPending;
+  const clear = (key: keyof Errors) => setErrors((e) => ({ ...e, [key]: undefined }));
 
   return (
-    <ThemedView style={styles.container}>
+    <View style={styles.container}>
+      <StatusBar style="light" />
+      <LinearGradient
+        colors={GRADIENT}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.hero, { paddingTop: insets.top + SIZES.space2XL }]}
+      >
+        <View style={styles.logo}>
+          <GraduationCap size={38} color={COLORS.primary} />
+        </View>
+        <AppText variant="heading" color={COLORS.white} center>
+          EduQ Enseignant
+        </AppText>
+        <AppText color="rgba(255,255,255,0.85)" center style={{ marginTop: 6 }}>
+          Vos classes, notes et présences au même endroit.
+        </AppText>
+      </LinearGradient>
+
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: insets.bottom + SIZES.space2XL },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.header}>
-            <View style={styles.logo}>
-              <GraduationCap size={36} color={COLORS.white} />
-            </View>
-            <Text style={styles.title}>Connexion</Text>
-            <Text style={styles.subtitle}>
+          <View style={styles.card}>
+            <AppText variant="title">Connexion</AppText>
+            <AppText variant="caption" style={{ marginBottom: SIZES.spaceLG }}>
               Connectez-vous à votre espace professeur.
-            </Text>
-          </View>
+            </AppText>
 
-          {serverError !== "" && (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{serverError}</Text>
+            {serverError !== "" && (
+              <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+                <AlertCircle size={18} color={COLORS.danger} />
+                <AppText style={{ flex: 1 }} color={COLORS.danger} weight="600">
+                  {serverError}
+                </AppText>
+              </View>
+            )}
+
+            <View style={styles.row}>
+              <View style={{ flex: 1.4 }}>
+                <TextField
+                  label="École"
+                  icon={School}
+                  placeholder="Lycée Moderne"
+                  value={ecole}
+                  onChangeText={(t) => {
+                    setEcole(t);
+                    clear("ecole");
+                  }}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  error={errors.ecole}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <TextField
+                  label="Année"
+                  icon={CalendarDays}
+                  placeholder="2025-2026"
+                  value={anneeScolaire}
+                  onChangeText={(t) => {
+                    setAnneeScolaire(formatAnnee(t));
+                    clear("anneeScolaire");
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={9}
+                  error={errors.anneeScolaire}
+                />
+              </View>
             </View>
-          )}
 
-          {/* École */}
-          <Text style={styles.label}>Nom de l'école</Text>
-          <View
-            style={[styles.inputWrapper, errors.ecole && styles.inputError]}
-          >
-            <School size={20} color={COLORS.textSecondary} />
-            <TextInput
-              style={styles.input}
-              placeholder="Ex : Lycée Moderne"
-              placeholderTextColor={COLORS.textMuted}
-              value={ecole}
-              onChangeText={(text) => {
-                setEcole(text);
-                setErrors((e) => ({ ...e, ecole: undefined }));
-              }}
-              autoCapitalize="words"
-              autoCorrect={false}
-              returnKeyType="next"
-            />
-          </View>
-          {errors.ecole && <Text style={styles.errorText}>{errors.ecole}</Text>}
-
-          {/* Année scolaire */}
-          <Text style={styles.label}>Année scolaire</Text>
-          <View
-            style={[
-              styles.inputWrapper,
-              errors.anneeScolaire && styles.inputError,
-            ]}
-          >
-            <CalendarDays size={20} color={COLORS.textSecondary} />
-            <TextInput
-              style={styles.input}
-              placeholder="2025-2026"
-              placeholderTextColor={COLORS.textMuted}
-              value={anneeScolaire}
-              onChangeText={(text) => {
-                setAnneeScolaire(formatAnnee(text));
-                setErrors((e) => ({ ...e, anneeScolaire: undefined }));
-              }}
-              keyboardType="number-pad"
-              maxLength={9}
-              returnKeyType="next"
-            />
-          </View>
-          {errors.anneeScolaire && (
-            <Text style={styles.errorText}>{errors.anneeScolaire}</Text>
-          )}
-
-          {/* Username */}
-          <Text style={styles.label}>Nom d'utilisateur</Text>
-          <View
-            style={[styles.inputWrapper, errors.username && styles.inputError]}
-          >
-            <User size={20} color={COLORS.textSecondary} />
-            <TextInput
-              style={styles.input}
-              placeholder="votre nom d'utilisateur"
-              placeholderTextColor={COLORS.textMuted}
+            <TextField
+              label="Identifiant"
+              icon={User}
+              placeholder="Votre nom d'utilisateur"
               value={username}
-              onChangeText={(text) => {
-                setUsername(text);
-                setErrors((e) => ({ ...e, username: undefined }));
+              onChangeText={(t) => {
+                setUsername(t);
+                clear("username");
               }}
-              autoCapitalize="words"
+              autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="username"
+              textContentType="username"
               returnKeyType="next"
+              error={errors.username}
             />
-          </View>
-          {errors.anneeScolaire && (
-            <Text style={styles.errorText}>{errors.username}</Text>
-          )}
 
-          {/* Mot de passe */}
-          <Text style={styles.label}>Mot de passe</Text>
-          <View
-            style={[styles.inputWrapper, errors.password && styles.inputError]}
-          >
-            <Lock size={20} color={COLORS.textSecondary} />
-            <TextInput
-              style={styles.input}
+            <TextField
+              label="Mot de passe"
+              icon={Lock}
               placeholder="Votre mot de passe"
-              placeholderTextColor={COLORS.textMuted}
               value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                setErrors((e) => ({ ...e, password: undefined }));
+              onChangeText={(t) => {
+                setPassword(t);
+                clear("password");
               }}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="password"
+              textContentType="password"
               returnKeyType="done"
               onSubmitEditing={handleLogin}
-            />
-            <Pressable
-              onPress={() => setShowPassword((s) => !s)}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel={
-                showPassword
-                  ? "Masquer le mot de passe"
-                  : "Afficher le mot de passe"
+              error={errors.password}
+              right={
+                <Pressable
+                  onPress={() => setShowPassword((s) => !s)}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"
+                  }
+                >
+                  {showPassword ? (
+                    <EyeOff size={20} color={COLORS.textSecondary} />
+                  ) : (
+                    <Eye size={20} color={COLORS.textSecondary} />
+                  )}
+                </Pressable>
               }
-            >
-              {showPassword ? (
-                <EyeOff size={20} color={COLORS.textSecondary} />
-              ) : (
-                <Eye size={20} color={COLORS.textSecondary} />
-              )}
-            </Pressable>
-          </View>
-          {errors.password && (
-            <Text style={styles.errorText}>{errors.password}</Text>
-          )}
+            />
 
-          {/* Bouton */}
-          <Pressable
-            onPress={handleLogin}
-            disabled={isLoading}
-            style={({ pressed }) => [
-              styles.loginButton,
-              pressed && styles.loginButtonPressed,
-              isLoading && styles.loginButtonDisabled,
-            ]}
-          >
-            {isLoading ? (
-              <ActivityIndicator color={COLORS.white} />
-            ) : (
-              <LogIn size={SIZES.iconMD} color={COLORS.white} />
-            )}
-            <Text style={styles.loginButtonText}>
-              {isLoading ? "Connexion..." : "Se connecter"}
-            </Text>
-          </Pressable>
+            <Button
+              title={loginMutation.isPending ? "Connexion..." : "Se connecter"}
+              icon={LogIn}
+              onPress={handleLogin}
+              loading={loginMutation.isPending}
+              style={{ marginTop: SIZES.spaceSM }}
+            />
+          </View>
+
+          <AppText variant="caption" center style={{ marginTop: SIZES.spaceLG }}>
+            Identifiants oubliés ? Contactez l&apos;administration de votre école.
+          </AppText>
         </ScrollView>
       </KeyboardAvoidingView>
-    </ThemedView>
+    </View>
   );
 };
 
 export default LoginScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  content: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: SIZES.spaceLG,
-    paddingVertical: SIZES.space2XL,
-  },
-  header: {
+  container: { flex: 1, backgroundColor: COLORS.background },
+  hero: {
     alignItems: "center",
-    marginBottom: SIZES.spaceXL,
+    paddingHorizontal: SIZES.spaceXL,
+    paddingBottom: 72,
+    borderBottomLeftRadius: 32,
+    borderBottomRightRadius: 32,
   },
   logo: {
-    width: 72,
-    height: 72,
-    borderRadius: SIZES.radiusFull,
-    backgroundColor: COLORS.primary,
+    width: 76,
+    height: 76,
+    borderRadius: 24,
+    backgroundColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: SIZES.spaceMD,
-    ...SHADOWS.small,
+    marginBottom: SIZES.spaceLG,
+    ...SHADOWS.medium,
   },
-  title: {
-    fontSize: SIZES.textXL,
-    fontWeight: 700,
-    color: COLORS.text,
+  content: { paddingHorizontal: SIZES.spaceLG, marginTop: -48 },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: SIZES.radiusXL,
+    padding: SIZES.spaceXL,
+    ...SHADOWS.medium,
   },
-  subtitle: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-    textAlign: "center",
-  },
-  label: {
-    fontSize: SIZES.textSM,
-    fontWeight: 600,
-    color: COLORS.text,
-    marginBottom: SIZES.spaceSM,
-    marginTop: SIZES.spaceMD,
-  },
-  inputWrapper: {
-    minHeight: SIZES.inputHeight,
+  row: { flexDirection: "row", gap: SIZES.spaceMD },
+  errorBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: SIZES.spaceSM,
-    paddingHorizontal: SIZES.spaceLG,
-    borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  inputError: {
-    borderColor: COLORS.danger,
-  },
-  input: {
-    flex: 1,
-    fontSize: SIZES.textMD,
-    color: COLORS.text,
-    paddingVertical: SIZES.spaceSM,
-  },
-  errorText: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textXS,
-    color: COLORS.danger,
-  },
-  errorBanner: {
     padding: SIZES.spaceMD,
     borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
-    borderColor: COLORS.danger,
-    backgroundColor: COLORS.surface,
-  },
-  errorBannerText: {
-    fontSize: SIZES.textSM,
-    color: COLORS.danger,
-    textAlign: "center",
-  },
-  loginButton: {
-    height: SIZES.buttonHeight,
-    marginTop: SIZES.spaceXL,
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusMD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: SIZES.spaceSM,
-    ...SHADOWS.small,
-  },
-  loginButtonPressed: {
-    backgroundColor: COLORS.primaryDark,
-  },
-  loginButtonDisabled: {
-    opacity: 0.7,
-  },
-  loginButtonText: {
-    fontSize: SIZES.textMD,
-    fontWeight: 500,
-    color: COLORS.white,
+    backgroundColor: COLORS.dangerLight,
+    marginBottom: SIZES.spaceLG,
   },
 });

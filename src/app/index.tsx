@@ -1,29 +1,66 @@
 import RootStackNavigator from "@/navigation/RootNavigator";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { NavigationContainer } from "@react-navigation/native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
-import { useCallback, useState } from "react";
-import { View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { AppState, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import CustomSplashScreen from "@/components/CustomSplashScreen";
+import { NotificationsBridge } from "@/components/NotificationsBridge";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { COLORS } from "@/constants/theme";
 import { AuthProvider } from "@/context/AuthContext";
+import { navigationRef } from "@/navigation/navigationRef";
 
 void SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 30,
+      staleTime: 1000 * 60 * 5,
       gcTime: 1000 * 60 * 60 * 24,
       retry: 2,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
     },
   },
 });
+
+// React Native n'a pas de "focus de fenêtre" : on rafraîchit les
+// données quand l'app revient au premier plan.
+const useAppFocusRefetch = () => {
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const sub = AppState.addEventListener("change", (status) => {
+      focusManager.setFocused(status === "active");
+    });
+    return () => sub.remove();
+  }, []);
+};
+
+const navigationTheme = {
+  dark: false,
+  colors: {
+    primary: COLORS.primary,
+    background: COLORS.background,
+    card: COLORS.surface,
+    text: COLORS.text,
+    border: COLORS.border,
+    notification: COLORS.danger,
+  },
+  fonts: {
+    regular: { fontFamily: "System", fontWeight: "400" as const },
+    medium: { fontFamily: "System", fontWeight: "500" as const },
+    bold: { fontFamily: "System", fontWeight: "700" as const },
+    heavy: { fontFamily: "System", fontWeight: "800" as const },
+  },
+};
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -31,12 +68,15 @@ export default function App() {
   });
 
   const [showCustomSplash, setShowCustomSplash] = useState(true);
+  useAppFocusRefetch();
 
   const onLayoutRootView = useCallback(async () => {
     if (fontsLoaded || fontError) {
       await SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
+
+  const hideSplash = useCallback(() => setShowCustomSplash(false), []);
 
   if (!fontsLoaded && !fontError) {
     return null;
@@ -46,16 +86,18 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
         <AuthProvider>
-          <View style={{ flex: 1 }} onLayout={onLayoutRootView}>
+          <View
+            style={{ flex: 1, backgroundColor: COLORS.background }}
+            onLayout={onLayoutRootView}
+          >
             <OfflineBanner />
 
-            <NavigationContainer>
+            <NavigationContainer ref={navigationRef} theme={navigationTheme}>
               <RootStackNavigator />
+              <NotificationsBridge />
             </NavigationContainer>
 
-            {showCustomSplash && (
-              <CustomSplashScreen onFinish={() => setShowCustomSplash(false)} />
-            )}
+            {showCustomSplash && <CustomSplashScreen onFinish={hideSplash} />}
           </View>
         </AuthProvider>
       </SafeAreaProvider>

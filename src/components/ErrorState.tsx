@@ -1,5 +1,10 @@
-import { Ionicons } from "@expo/vector-icons";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { AlertCircle, RefreshCw, WifiOff } from "lucide-react-native";
+import { StyleSheet, View } from "react-native";
+
+import { COLORS, SIZES } from "@/constants/theme";
+import { AppText } from "./ui/AppText";
+import { Button } from "./ui/Button";
+import { IconBox } from "./ui/IconBox";
 
 interface ErrorStateProps {
   message?: string;
@@ -7,47 +12,36 @@ interface ErrorStateProps {
   isNetworkError?: boolean;
 }
 
+// À placer sous l'en-tête de l'écran (le bouton retour reste accessible)
 export function ErrorState({
   message,
   onRetry,
   isNetworkError = false,
 }: ErrorStateProps) {
   const defaultMessage = isNetworkError
-    ? "Oups ! Impossible de se connecter à Internet. Vérifiez votre réseau et réessayez."
+    ? "Impossible de se connecter. Vérifiez votre réseau et réessayez."
     : "Une erreur est survenue lors du chargement des données.";
 
   return (
     <View style={styles.container}>
-      <View style={styles.iconContainer}>
-        <Ionicons
-          name={
-            isNetworkError ? "cloud-offline-outline" : "alert-circle-outline"
-          }
-          size={64}
-          color="#EF4444"
-        />
-      </View>
-
-      <Text style={styles.title}>
-        {isNetworkError ? "Hors ligne" : "Erreur de chargement"}
-      </Text>
-
-      <Text style={styles.message}>{defaultMessage}</Text>
-
+      <IconBox
+        icon={isNetworkError ? WifiOff : AlertCircle}
+        color={COLORS.danger}
+        size={72}
+      />
+      <AppText variant="title" center style={{ marginTop: SIZES.spaceLG }}>
+        {isNetworkError ? "Hors ligne" : "Oups, un problème"}
+      </AppText>
+      <AppText variant="caption" center style={styles.message}>
+        {message || defaultMessage}
+      </AppText>
       {onRetry && (
-        <TouchableOpacity
-          style={styles.button}
+        <Button
+          title="Réessayer"
+          icon={RefreshCw}
           onPress={onRetry}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name="refresh-outline"
-            size={20}
-            color="#FFFFFF"
-            style={styles.buttonIcon}
-          />
-          <Text style={styles.buttonText}>Réessayer</Text>
-        </TouchableOpacity>
+          style={{ marginTop: SIZES.spaceXL, minWidth: 180 }}
+        />
       )}
     </View>
   );
@@ -56,50 +50,9 @@ export function ErrorState({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    alignItems: "center",
     justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: "#F9FAFB",
+    padding: SIZES.spaceXL,
   },
-  iconContainer: {
-    marginBottom: 16,
-    padding: 16,
-    borderRadius: 50,
-    backgroundColor: "#FEE2E2",
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#1F2937",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  message: {
-    fontSize: 15,
-    color: "#6B7280",
-    textAlign: "center",
-    marginBottom: 24,
-    lineHeight: 22,
-  },
-  button: {
-    flexDirection: "row",
-    backgroundColor: "#2563EB",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: "center",
-    shadowColor: "#2563EB",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  buttonIcon: {
-    marginRight: 8,
-  },
-  buttonText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "600",
-  },
+  message: { marginTop: SIZES.spaceSM, maxWidth: 300, lineHeight: 19 },
 });

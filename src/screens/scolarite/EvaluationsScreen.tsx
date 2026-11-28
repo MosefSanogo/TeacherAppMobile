@@ -1,85 +1,73 @@
-import { ErrorState } from "@/components/ErrorState";
-import ThemeHarder from "@/components/theme-hearder";
-import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
-import { useAuth } from "@/context/AuthContext";
-import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
-import affectationService from "@/services/affectation.service";
-import evaluationService from "@/services/evaluation.service";
-import otherService from "@/services/other.service";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
 import {
+  ArrowRight,
+  BookOpen,
   CalendarDays,
-  Check,
-  ChevronDown,
   ClipboardList,
-  FileText,
   GraduationCap,
   Hash,
-  Save,
+  Layers,
   X,
 } from "lucide-react-native";
-import React, { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
-  ToastAndroid,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-type Option = {
-  value: string;
-  label: string;
-};
+import { ErrorState } from "@/components/ErrorState";
+import {
+  AppHeader,
+  AppText,
+  Button,
+  Card,
+  IconBox,
+  SelectField,
+  SelectOption,
+  TextField,
+} from "@/components/ui";
+import { COLORS, SIZES } from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
+import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
+import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
+import affectationService from "@/services/affectation.service";
+import evaluationService from "@/services/evaluation.service";
+import otherService from "@/services/other.service";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
+import { showToast } from "@/utils/toast";
 
+// 15/08/2026
 const formatDisplay = (d: Date) =>
-  d.toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }); // 15/08/2026
+  d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+
+const BAREMES = ["10", "20", "40", "100"];
 
 export default function EvaluationsScreen() {
-  const [evalId, setEvalId] = useState<string>("");
+  const navigation = useNavigation<ScolariteStackNavigationProp>();
+  const insets = useSafeAreaInsets();
+  const { userInfo } = useAuth();
+  const annee = useAnneeScolaire();
+  const id = Number(userInfo?.id);
+
   const [periode, setPeriode] = useState("");
   const [classe, setClasse] = useState("");
   const [matiere, setMatiere] = useState("");
-
   const [libelle, setLibelle] = useState("");
   const [noteSur, setNoteSur] = useState("20");
-  const [dateValue, setDateValue] = useState<Date | null>(null);
+  const [dateValue, setDateValue] = useState<Date | null>(() => new Date());
   const [showPicker, setShowPicker] = useState(false);
-
   const [afficheBulletin, setAfficheBulletin] = useState(true);
-
-  const [openSelect, setOpenSelect] = useState<string | null>(null);
-
   const [loader, setLoader] = useState(false);
-  const [annee, setAnnee] = useState("2025-2026");
-  const navigation = useNavigation<ScolariteStackNavigationProp>();
-  const { userInfo } = useAuth();
-  useFocusEffect(
-    useCallback(() => {
-      const load = async () => {
-        const ecole = await AsyncStorage.getItem("anneeScolaire");
-        setAnnee(ecole || "");
-      };
-      load();
-    }, []),
-  );
-  // texte JJ/MM/AAAA utilisé par la validation, le résumé et l'envoi
+
   const date = dateValue ? formatDisplay(dateValue) : "";
 
   // bornes du calendrier = l'année scolaire (ex : 2025-2026)
@@ -87,364 +75,234 @@ export default function EvaluationsScreen() {
   const minDate = anneeDebut ? new Date(anneeDebut, 0, 1) : undefined;
   const maxDate = anneeFin ? new Date(anneeFin, 11, 31) : undefined;
 
-  const handleDateChange = (event: DateTimePickerEvent, selected?: Date) => {
-    // sur Android, le calendrier se ferme tout seul
-    if (Platform.OS === "android") setShowPicker(false);
-    if (event.type === "dismissed" || !selected) return;
-
-    setDateValue(selected);
-    if (Platform.OS === "ios") setShowPicker(false);
-  };
-  // Charger périodes + affectations
-  const id = Number(userInfo?.id);
-  const {
-    data: affectationsData,
-    isLoading: isAffectationsLoading,
-    isError: isAffectionError,
-    error: errorAffection,
-  } = useQuery<any[]>({
+  const affectationsQuery = useQuery({
     queryKey: ["affectations", id],
-    queryFn: async () => {
-      try {
-        const data: any[] = await affectationService.getAffectations(id);
-        return data;
-      } catch (error) {
-        console.error(
-          "Erreur lors de la récupération des affectations :",
-          error,
-        );
-        return [];
-      }
-    },
+    queryFn: () => affectationService.getAffectations(id),
+    enabled: !!userInfo?.id,
   });
-
-  const {
-    data: periodesData,
-    isLoading: isPeriodesLoading,
-    isError: isPeriodeError,
-    error: errorPeriode,
-    refetch,
-  } = useQuery<any[]>({
+  const periodesQuery = useQuery<any[]>({
     queryKey: ["periodes"],
-    queryFn: async () => {
-      try {
-        const data: any[] = await otherService.getPeriode();
-        return data;
-      } catch (error) {
-        console.error("Erreur lors de la récupération des périodes :", error);
-        return [];
-      }
-    },
+    queryFn: () => otherService.getPeriode(),
   });
-  const dataPeriodesFormated: Option[] = useMemo(() => {
-    return (
-      periodesData?.map((item) => ({
-        value: item.lib,
-        label: item.lib,
-      })) || []
-    );
-  }, [periodesData]);
 
-  const dataClassesFormated: Option[] = useMemo(() => {
-    return (
-      affectationsData?.map((item) => ({
-        value: String(item.idC),
-        label: item.name,
-      })) || []
-    );
-  }, [affectationsData]);
+  const periodes: SelectOption[] = useMemo(
+    () => (periodesQuery.data ?? []).map((p) => ({ value: p.lib, label: p.lib })),
+    [periodesQuery.data],
+  );
 
-  const dataMatieresFormated: Option[] = useMemo(() => {
-    return (
-      affectationsData?.map((item) => ({
-        value: String(item.matiere),
-        label: item.matiere,
-      })) || []
-    );
-  }, [affectationsData]);
+  // une affectation = une matière dans une classe : on dédoublonne les classes
+  const classes: SelectOption[] = useMemo(() => {
+    const map = new Map<string, SelectOption>();
+    (affectationsQuery.data ?? []).forEach((a) => {
+      const value = String(a.idC);
+      if (!map.has(value)) map.set(value, { value, label: a.name, hint: a.niveau });
+    });
+    return Array.from(map.values());
+  }, [affectationsQuery.data]);
 
-  const getLabel = (options: Option[], value: string) => {
-    return options.find((item) => item.value === value)?.label;
+  // uniquement les matières enseignées dans la classe choisie
+  const matieres: SelectOption[] = useMemo(
+    () =>
+      classe
+        ? (affectationsQuery.data ?? [])
+            .filter((a) => String(a.idC) === classe)
+            .map((a) => ({ value: String(a.matiere), label: a.matiere }))
+        : [],
+    [affectationsQuery.data, classe],
+  );
+
+  const handleClasseChange = (value: string) => {
+    setClasse(value);
+    // une seule matière dans cette classe : on la choisit directement
+    const list = (affectationsQuery.data ?? []).filter((a) => String(a.idC) === value);
+    setMatiere(list.length === 1 ? String(list[0].matiere) : "");
+  };
+
+  const handleDateChange = (_event: unknown, selected: Date) => {
+    setShowPicker(false);
+    setDateValue(selected);
   };
 
   const handleCreate = async () => {
-    setLoader(true);
-    if (!periode) {
-      Alert.alert("Information", "Veuillez sélectionner une période.");
-      setLoader(false);
-      return;
-    }
+    const stop = (message: string) => Alert.alert("Information", message);
 
-    if (!classe) {
-      Alert.alert("Information", "Veuillez sélectionner une classe.");
-      setLoader(false);
-      return;
-    }
+    if (!periode) return stop("Veuillez sélectionner une période.");
+    if (!classe) return stop("Veuillez sélectionner une classe.");
+    if (!matiere) return stop("Veuillez sélectionner une matière.");
+    if (!libelle.trim()) return stop("Veuillez donner un titre à l'évaluation.");
 
-    if (!matiere) {
-      Alert.alert("Information", "Veuillez sélectionner une matière.");
-      setLoader(false);
-      return;
+    const bareme = Number(noteSur.replace(",", "."));
+    if (!noteSur.trim() || Number.isNaN(bareme) || bareme <= 0 || bareme > 100) {
+      return stop("La note maximale doit être un nombre entre 1 et 100.");
     }
+    if (!date) return stop("Veuillez choisir la date.");
 
-    if (!libelle.trim()) {
-      Alert.alert("Information", "Veuillez renseigner le libellé.");
-      setLoader(false);
-      return;
-    }
-
-    if (!noteSur.trim()) {
-      Alert.alert("Information", "Veuillez renseigner la note sur.");
-      setLoader(false);
-      return;
-    }
-
-    if (!date.trim()) {
-      Alert.alert("Information", "Veuillez renseigner la date.");
-      setLoader(false);
-      return;
-    }
-    const tabAn = annee.split("-");
+    const [an1, an2] = annee.split("-");
     const year = date.split("/")[2];
-
-    if (year !== tabAn[0] && year !== tabAn[1]) {
-      Alert.alert(
-        "Information",
-        `L'année de l'évaluation doit correspondre à l'année scolaire en cours ${tabAn[0]} ou ${tabAn[1]}.`,
-      );
-      setLoader(false);
-      return;
+    if (year !== an1 && year !== an2) {
+      return stop(`La date doit être dans l'année scolaire ${annee}.`);
     }
 
-    const evaluation = {
-      periode,
-      classe,
-      matiere,
-      titre: libelle.trim(),
-      note: Number(noteSur),
-      date,
-      affiche: afficheBulletin,
-      annee: annee,
-    };
-
+    setLoader(true);
     try {
-      const response = await evaluationService.register(evaluation);
-      ToastAndroid.show(
-        "L'évaluation a été créée avec succès.",
-        ToastAndroid.SHORT,
-      );
-      setEvalId(String(response.id));
-      setLoader(false);
+      const response = await evaluationService.register({
+        periode,
+        classe,
+        matiere,
+        titre: libelle.trim(),
+        note: bareme,
+        date,
+        affiche: afficheBulletin,
+        annee,
+      });
+      showToast("Évaluation créée. Saisissez maintenant les notes.");
       navigation.navigate("SaisieNote", {
         noteForm: {
-          noteSur: Number(noteSur),
-          matiere: matiere,
-          annee: annee,
+          noteSur: bareme,
+          matiere,
+          annee,
           classeId: Number(classe),
           evalId: String(response.id),
           type: "evaluation",
         },
       });
-      setPeriode("");
-      setClasse("");
-      setMatiere("");
       setLibelle("");
     } catch (error) {
+      Alert.alert("Impossible de créer l'évaluation", getErrorMessage(error));
+    } finally {
       setLoader(false);
-      Alert.alert(
-        "Erreur",
-        "Impossible de créer l'évaluation. Veuillez réessayer.",
-      );
     }
   };
 
-  const renderSelect = (
-    key: string,
-    label: string,
-    placeholder: string,
-    value: string,
-    options: Option[],
-    icon: React.ReactNode,
-    onChange: (value: string) => void,
-  ) => {
-    const isOpen = openSelect === key;
-
-    return (
-      <View style={styles.field}>
-        <Text style={styles.label}>{label}</Text>
-
-        <Pressable
-          style={styles.select}
-          onPress={() => setOpenSelect(isOpen ? null : key)}
-        >
-          <View style={styles.selectLeft}>
-            <View style={styles.iconContainer}>{icon}</View>
-
-            <Text style={[styles.selectText, !value && styles.placeholder]}>
-              {value ? getLabel(options, value) : placeholder}
-            </Text>
-          </View>
-
-          <ChevronDown size={SIZES.iconMD} color={COLORS.textSecondary} />
-        </Pressable>
-
-        {isOpen && (
-          <View style={styles.options}>
-            {options.map((option) => {
-              const selected = option.value === value;
-
-              return (
-                <Pressable
-                  key={option.value}
-                  style={[styles.option, selected && styles.optionSelected]}
-                  onPress={() => {
-                    onChange(option.value);
-                    setOpenSelect(null);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.optionText,
-                      selected && styles.optionTextSelected,
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
-
-                  {selected && <Check size={18} color={COLORS.primary} />}
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-      </View>
-    );
-  };
-
-  if (isAffectionError || isPeriodeError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork =
-      errorAffection?.message === "NETWORK_ERROR" || !errorAffection;
-
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={errorAffection?.message}
-        onRetry={() => refetch()}
-      />
-    );
-  }
+  const queryError = affectationsQuery.error ?? periodesQuery.error;
+  const classeLabel = classes.find((c) => c.value === classe)?.label;
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <ThemeHarder
-        title={"Evaluations"}
-        onBackPress={() => {
-          navigation.goBack();
-        }}
+      <AppHeader
+        title="Nouvelle évaluation"
+        subtitle="Étape 1 sur 2 · ensuite, la saisie des notes"
+        onBack={() => navigation.goBack()}
       />
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
-      >
-        {/* Contexte scolaire */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Contexte scolaire</Text>
+      {queryError ? (
+        <ErrorState
+          isNetworkError={isNetworkError(queryError)}
+          message={getErrorMessage(queryError)}
+          onRetry={() => {
+            affectationsQuery.refetch();
+            periodesQuery.refetch();
+          }}
+        />
+      ) : (
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: insets.bottom + SIZES.space2XL },
+            ]}
+          >
+            <AppText variant="title" style={styles.section}>
+              Pour quelle classe ?
+            </AppText>
+            <Card>
+              <SelectField
+                label="Classe"
+                placeholder="Choisir une classe"
+                icon={GraduationCap}
+                value={classe}
+                options={classes}
+                onChange={handleClasseChange}
+                emptyMessage="Aucune classe affectée"
+              />
+              <SelectField
+                label="Matière"
+                placeholder={classe ? "Choisir une matière" : "Choisissez d'abord la classe"}
+                icon={BookOpen}
+                value={matiere}
+                options={matieres}
+                onChange={setMatiere}
+                disabled={!classe}
+              />
+              <SelectField
+                label="Période"
+                placeholder="Choisir une période"
+                icon={Layers}
+                value={periode}
+                options={periodes}
+                onChange={setPeriode}
+              />
+            </Card>
 
-          {renderSelect(
-            "periode",
-            "Période",
-            "Sélectionner une période",
-            periode,
-            dataPeriodesFormated,
-            <CalendarDays size={SIZES.iconMD} color={COLORS.primary} />,
-            setPeriode,
-          )}
-
-          {renderSelect(
-            "classe",
-            "Classe",
-            "Sélectionner une classe",
-            classe,
-            dataClassesFormated,
-            <GraduationCap size={SIZES.iconMD} color={COLORS.primary} />,
-            setClasse,
-          )}
-
-          {renderSelect(
-            "matiere",
-            "Matière",
-            "Sélectionner une matière",
-            matiere,
-            dataMatieresFormated,
-            <FileText size={SIZES.iconMD} color={COLORS.primary} />,
-            setMatiere,
-          )}
-        </View>
-
-        {/* Informations */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Informations de l'évaluation</Text>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Libellé</Text>
-
-            <View style={styles.inputContainer}>
-              <FileText size={SIZES.iconMD} color={COLORS.textSecondary} />
-
-              <TextInput
+            <AppText variant="title" style={styles.section}>
+              L&apos;évaluation
+            </AppText>
+            <Card>
+              <TextField
+                label="Titre"
+                icon={ClipboardList}
+                placeholder="Ex. Contrôle sur les fractions"
                 value={libelle}
                 onChangeText={setLibelle}
-                placeholder="Ex. Contrôle de mathématiques"
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.input}
+                maxLength={45}
               />
-            </View>
-          </View>
 
-          <View style={styles.row}>
-            <View style={styles.halfField}>
-              <Text style={styles.label}>Note sur</Text>
-
-              <View style={styles.inputContainer}>
-                <Hash size={SIZES.iconMD} color={COLORS.textSecondary} />
-
-                <TextInput
-                  value={noteSur}
-                  onChangeText={setNoteSur}
-                  keyboardType="numeric"
-                  placeholder="20"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={styles.input}
-                />
+              <AppText variant="label" style={{ marginBottom: SIZES.spaceSM }}>
+                Noté sur
+              </AppText>
+              <View style={styles.baremes}>
+                {BAREMES.map((b) => (
+                  <Pressable
+                    key={b}
+                    onPress={() => setNoteSur(b)}
+                    style={[styles.bareme, noteSur === b && styles.baremeActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: noteSur === b }}
+                  >
+                    <AppText
+                      weight="700"
+                      color={noteSur === b ? COLORS.white : COLORS.text}
+                    >
+                      /{b}
+                    </AppText>
+                  </Pressable>
+                ))}
+                <View style={{ flex: 1.3 }}>
+                  <TextField
+                    icon={Hash}
+                    value={BAREMES.includes(noteSur) ? "" : noteSur}
+                    onChangeText={(t) => setNoteSur(t.replace(/[^0-9.,]/g, ""))}
+                    placeholder="Autre"
+                    keyboardType="numeric"
+                    maxLength={5}
+                  />
+                </View>
               </View>
-            </View>
 
-            <View style={styles.halfField}>
-              <Text style={styles.label}>Date</Text>
-
+              <AppText variant="label" style={{ marginBottom: SIZES.spaceSM }}>
+                Date
+              </AppText>
               <Pressable
-                style={styles.inputContainer}
+                style={styles.dateInput}
                 onPress={() => setShowPicker(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`Date : ${date || "non choisie"}`}
               >
-                <CalendarDays
-                  size={SIZES.iconMD}
-                  color={COLORS.textSecondary}
-                />
-
-                <Text style={[styles.dateText, !date && styles.placeholder]}>
+                <CalendarDays size={20} color={COLORS.primary} />
+                <AppText style={{ flex: 1 }} color={date ? COLORS.text : COLORS.textMuted}>
                   {date || "JJ/MM/AAAA"}
-                </Text>
-
-                {date !== "" && (
+                </AppText>
+                {!!date && (
                   <Pressable onPress={() => setDateValue(null)} hitSlop={10}>
-                    <X size={SIZES.iconMD} color={COLORS.textSecondary} />
+                    <X size={18} color={COLORS.textSecondary} />
                   </Pressable>
                 )}
               </Pressable>
-
               {showPicker && (
                 <DateTimePicker
                   value={dateValue ?? new Date()}
@@ -452,385 +310,98 @@ export default function EvaluationsScreen() {
                   display={Platform.OS === "ios" ? "inline" : "default"}
                   minimumDate={minDate}
                   maximumDate={maxDate}
-                  onChange={handleDateChange}
+                  onValueChange={handleDateChange}
+                  onDismiss={() => setShowPicker(false)}
                 />
               )}
-            </View>
-          </View>
-        </View>
 
-        {/* Bulletin */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Bulletin</Text>
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <AppText weight="600">Compter dans le bulletin</AppText>
+                  <AppText variant="caption">
+                    La note apparaîtra sur le bulletin de l&apos;élève.
+                  </AppText>
+                </View>
+                <Switch
+                  value={afficheBulletin}
+                  onValueChange={setAfficheBulletin}
+                  trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
+                  thumbColor={afficheBulletin ? COLORS.primary : COLORS.textMuted}
+                />
+              </View>
+            </Card>
 
-          <View style={styles.bulletinCard}>
-            <View style={styles.bulletinIcon}>
-              <ClipboardList size={SIZES.iconMD} color={COLORS.primary} />
-            </View>
+            {!!classeLabel && !!matiere && !!libelle.trim() && (
+              <Card style={styles.summary}>
+                <IconBox icon={ClipboardList} color={COLORS.primary} size={40} />
+                <View style={{ flex: 1 }}>
+                  <AppText weight="700" numberOfLines={1}>
+                    {libelle.trim()}
+                  </AppText>
+                  <AppText variant="caption">
+                    {classeLabel} · {matiere} · /{noteSur || "?"}
+                    {date ? ` · ${date}` : ""}
+                  </AppText>
+                </View>
+              </Card>
+            )}
 
-            <View style={styles.bulletinContent}>
-              <Text style={styles.bulletinTitle}>Afficher sur le bulletin</Text>
-
-              <Text style={styles.bulletinDescription}>
-                Cette évaluation sera prise en compte dans le bulletin de
-                l'élève.
-              </Text>
-            </View>
-
-            <Switch
-              value={afficheBulletin}
-              onValueChange={setAfficheBulletin}
-              trackColor={{
-                false: COLORS.border,
-                true: COLORS.primaryLight,
-              }}
-              thumbColor={afficheBulletin ? COLORS.primary : COLORS.textMuted}
+            <Button
+              title="Continuer vers la saisie des notes"
+              icon={ArrowRight}
+              onPress={handleCreate}
+              loading={loader}
+              style={{ marginTop: SIZES.spaceXL }}
             />
-          </View>
-        </View>
-
-        {/* Résumé */}
-        {(periode || classe || matiere || libelle || date) && (
-          <View style={styles.summary}>
-            <Text style={styles.summaryTitle}>Résumé</Text>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Période</Text>
-              <Text style={styles.summaryValue}>
-                {getLabel(dataPeriodesFormated, periode) || "—"}
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Classe</Text>
-              <Text style={styles.summaryValue}>
-                {getLabel(dataClassesFormated, classe) || "—"}
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Matière</Text>
-              <Text style={styles.summaryValue}>
-                {getLabel(dataMatieresFormated, matiere) || "—"}
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Note</Text>
-              <Text style={styles.summaryValue}>
-                {noteSur ? `/${noteSur}` : "—"}
-              </Text>
-            </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Date</Text>
-              <Text style={styles.summaryValue}>{date}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Bouton */}
-        <Pressable
-          onPress={handleCreate}
-          style={({ pressed }) => [
-            styles.createButton,
-            pressed && styles.createButtonPressed,
-          ]}
-        >
-          <Save size={SIZES.iconMD} color={COLORS.white} />
-
-          <Text style={styles.createButtonText}>Créer l'évaluation</Text>
-        </Pressable>
-
-        <View style={styles.bottomSpace} />
-      </ScrollView>
-      {loader && (
-        <View style={styles.overlay}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: SIZES.spaceLG },
+  section: { marginTop: SIZES.spaceMD, marginBottom: SIZES.spaceMD },
+  baremes: { flexDirection: "row", gap: SIZES.spaceSM },
+  bareme: {
     flex: 1,
-    backgroundColor: COLORS.background,
-    position: "relative",
-  },
-
-  header: {
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: SIZES.spaceLG,
-    paddingVertical: SIZES.spaceLG,
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-
-  headerIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: SIZES.radiusMD,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: SIZES.spaceMD,
-  },
-
-  headerContent: {
-    flex: 1,
-  },
-
-  title: {
-    fontSize: SIZES.textXL,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-
-  subtitle: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-  },
-
-  content: {
-    padding: SIZES.spaceLG,
-  },
-
-  section: {
-    marginBottom: SIZES.spaceXL,
-  },
-
-  sectionTitle: {
-    fontSize: SIZES.textMD,
-    fontWeight: 600,
-    color: COLORS.text,
-    marginBottom: SIZES.spaceMD,
-  },
-
-  field: {
-    marginBottom: SIZES.spaceMD,
-  },
-
-  label: {
-    fontSize: SIZES.textSM,
-    fontWeight: 600,
-    color: COLORS.text,
-    marginBottom: SIZES.spaceSM,
-  },
-
-  select: {
-    minHeight: SIZES.inputHeight,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    paddingHorizontal: SIZES.spaceMD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  selectLeft: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  iconContainer: {
-    width: 34,
-    height: 34,
-    borderRadius: SIZES.radiusSM,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: SIZES.spaceSM,
-  },
-
-  selectText: {
-    flex: 1,
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  placeholder: {
-    color: COLORS.textMuted,
-  },
-
-  options: {
-    marginTop: SIZES.spaceXS,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    overflow: "hidden",
-    ...SHADOWS.small,
-  },
-
-  option: {
-    minHeight: 48,
-    paddingHorizontal: SIZES.spaceMD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-
-  optionSelected: {
-    backgroundColor: COLORS.primaryLight,
-  },
-
-  optionText: {
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  optionTextSelected: {
-    color: COLORS.primary,
-    fontWeight: 500,
-  },
-
-  inputContainer: {
     height: SIZES.inputHeight,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: SIZES.radiusMD,
-    paddingHorizontal: SIZES.spaceMD,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  input: {
-    flex: 1,
-    marginLeft: SIZES.spaceSM,
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  row: {
-    flexDirection: "row",
-    gap: SIZES.spaceMD,
-  },
-
-  halfField: {
-    flex: 1,
-  },
-
-  bulletinCard: {
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: SIZES.radiusLG,
-    padding: SIZES.spaceMD,
-    flexDirection: "row",
-    alignItems: "center",
-    ...SHADOWS.small,
-  },
-
-  bulletinIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: SIZES.radiusSM,
-    backgroundColor: COLORS.primaryLight,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: SIZES.spaceMD,
+    backgroundColor: COLORS.surface,
   },
-
-  bulletinContent: {
-    flex: 1,
-    marginRight: SIZES.spaceSM,
-  },
-
-  bulletinTitle: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.text,
-  },
-
-  bulletinDescription: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textXS,
-    lineHeight: 17,
-    color: COLORS.textSecondary,
-  },
-
-  summary: {
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: SIZES.radiusLG,
-    padding: SIZES.spaceMD,
+  baremeActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  dateInput: {
+    minHeight: SIZES.inputHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.spaceMD,
+    paddingHorizontal: SIZES.spaceLG,
+    borderRadius: SIZES.radiusMD,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
     marginBottom: SIZES.spaceLG,
   },
-
-  summaryTitle: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.primary,
-    marginBottom: SIZES.spaceSM,
-  },
-
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: SIZES.spaceXS,
-  },
-
-  summaryLabel: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-
-  summaryValue: {
-    maxWidth: "60%",
-    fontSize: SIZES.textXS,
-    fontWeight: 500,
-    color: COLORS.text,
-    textAlign: "right",
-  },
-
-  createButton: {
-    height: SIZES.buttonHeight,
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusMD,
+  switchRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: SIZES.spaceSM,
-    ...SHADOWS.small,
+    gap: SIZES.spaceMD,
+    paddingTop: SIZES.spaceMD,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
   },
-
-  createButtonPressed: {
-    backgroundColor: COLORS.primaryDark,
-  },
-
-  createButtonText: {
-    fontSize: SIZES.textMD,
-    fontWeight: 500,
-    color: COLORS.white,
-  },
-
-  bottomSpace: {
-    height: SIZES.space2XL,
-  },
-  overlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    width: "100%",
-    height: "100%",
-    zIndex: 10000,
-    backgroundColor: "#33333386",
-    justifyContent: "center",
+  summary: {
+    flexDirection: "row",
     alignItems: "center",
-  },
-  dateText: {
-    flex: 1,
-    marginLeft: SIZES.spaceSM,
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
+    gap: SIZES.spaceMD,
+    marginTop: SIZES.spaceLG,
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primaryLight,
   },
 });

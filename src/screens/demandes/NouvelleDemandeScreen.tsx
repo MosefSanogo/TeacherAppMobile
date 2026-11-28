@@ -1,49 +1,36 @@
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { useNavigation } from "@react-navigation/native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import {
   CalendarDays,
-  ChevronDown,
+  CheckCircle2,
   FileText,
+  Info,
   Paperclip,
   Send,
   X,
 } from "lucide-react-native";
 import { useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import ThemeHarder from "@/components/theme-hearder";
-import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
+import { AppHeader, AppText, Button, Card, IconBox, TextField } from "@/components/ui";
+import { DEMANDE_TYPES, DemandeKind } from "@/constants/demandes";
+import { COLORS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
-import { DemandeStackNavigationProp } from "@/navigation/stacks/DemandesStack";
 import demandeService from "@/services/demande.service";
-import { handleApiError } from "@/utils/handleApiError";
+import { getErrorMessage } from "@/utils/handleApiError";
 
-type DemandeType = "absence" | "document" | "administrative" | "other";
-
-const TYPES: {
-  value: DemandeType;
-  label: string;
-}[] = [
-  { value: "absence", label: "Demande d'absence" },
-  { value: "document", label: "Demande de document" },
-  { value: "administrative", label: "Demande administrative" },
-  { value: "other", label: "Autre demande" },
-];
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // limite du serveur
 
 // aujourd'hui à 00:00 (pour comparer uniquement les jours)
 const getToday = () => {
@@ -54,591 +41,281 @@ const getToday = () => {
 
 // 15/08/2026
 const formatDisplay = (d: Date) =>
-  d.toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+  d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+
+const formatSize = (bytes?: number) =>
+  !bytes ? "" : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} Ko` : `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
 
 export default function NouvelleDemandeScreen() {
-  const navigation = useNavigation<DemandeStackNavigationProp>();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const { userInfo } = useAuth();
   const queryClient = useQueryClient();
 
-  const [type, setType] = useState<DemandeType | null>(null);
+  const [type, setType] = useState<DemandeKind | null>(null);
   const [motif, setMotif] = useState("");
   const [date, setDate] = useState<Date | null>(null);
   const [showPicker, setShowPicker] = useState(false);
-  const [showTypes, setShowTypes] = useState(false);
-  const [file, setFile] = useState<DocumentPicker.DocumentPickerAsset | null>(
-    null,
-  );
-
-  const selectedType = TYPES.find((item) => item.value === type);
+  const [file, setFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
       const formData = new FormData();
-
       formData.append("type", type!);
       formData.append("motif", motif.trim());
       formData.append("idP", String(userInfo?.id));
-
-      if (date) {
-        formData.append("date", formatDisplay(date)); // "15/08/2026"
-      }
-
-      if (file) {
-        formData.append("pdf", {
-          uri: file.uri,
-          name: file.name || "document.pdf",
-          type: file.mimeType || "application/pdf",
-        } as any);
-      }
-
-      // pas de try/catch : l'erreur remonte à onError
+      formData.append("date", formatDisplay(date!)); // "15/08/2026"
+      formData.append("pdf", {
+        uri: file!.uri,
+        name: file!.name || "document.pdf",
+        type: "application/pdf",
+      } as any);
       await demandeService.register(formData);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["demandes", Number(userInfo?.id)],
-      });
+      queryClient.invalidateQueries({ queryKey: ["demandes", Number(userInfo?.id)] });
       Alert.alert(
         "Demande envoyée",
-        "Votre demande a été envoyée avec succès.",
+        "L'administration a reçu votre demande. Vous serez notifié de sa réponse.",
         [{ text: "OK", onPress: () => navigation.goBack() }],
       );
     },
-    onError: (error) => {
-      const apiError = handleApiError(error);
-      Alert.alert("Erreur", apiError.message || "Une erreur est survenue.");
-    },
+    onError: (error) => Alert.alert("Envoi impossible", getErrorMessage(error)),
   });
 
   const handleSubmit = () => {
-    if (!type) {
-      Alert.alert("Information", "Veuillez sélectionner un type de demande.");
-      return;
-    }
-    if (!motif.trim()) {
-      Alert.alert("Information", "Veuillez renseigner le motif.");
-      return;
-    }
-    if (date && date < getToday()) {
-      Alert.alert(
-        "Date invalide",
-        "La date doit être supérieure ou égale à aujourd'hui.",
-      );
-      return;
-    }
+    const stop = (m: string) => Alert.alert("Information", m);
+    if (!type) return stop("Choisissez le type de demande.");
+    if (!motif.trim()) return stop("Expliquez le motif de votre demande.");
+    if (!date) return stop("Choisissez la date concernée.");
+    if (date < getToday()) return stop("La date doit être aujourd'hui ou plus tard.");
+    if (!file) return stop("Joignez un justificatif au format PDF.");
     mutation.mutate();
   };
 
   const handleAttachment = async () => {
     const result = await DocumentPicker.getDocumentAsync({
-      type: ["application/pdf", "image/jpeg", "image/png"],
+      type: "application/pdf",
       copyToCacheDirectory: true,
       multiple: false,
     });
+    if (result.canceled) return;
 
-    if (!result.canceled) {
-      setFile(result.assets[0]);
-    }
-  };
-
-  const handleDateChange = (event: DateTimePickerEvent, selected?: Date) => {
-    // sur Android, le calendrier se ferme tout seul
-    if (Platform.OS === "android") setShowPicker(false);
-
-    if (event.type === "dismissed" || !selected) return;
-
-    const chosen = new Date(selected);
-    chosen.setHours(0, 0, 0, 0);
-
-    if (chosen < getToday()) {
-      Alert.alert(
-        "Date invalide",
-        "La date de la demande doit être supérieure ou égale à aujourd'hui.",
-      );
+    const asset = result.assets[0];
+    if (asset.size && asset.size > MAX_FILE_SIZE) {
+      Alert.alert("Fichier trop volumineux", "Le PDF ne doit pas dépasser 10 Mo.");
       return;
     }
-
-    setDate(chosen);
-    if (Platform.OS === "ios") setShowPicker(false);
+    setFile(asset);
   };
 
+  const handleDateChange = (_event: unknown, selected: Date) => {
+    setShowPicker(false);
+    const chosen = new Date(selected);
+    chosen.setHours(0, 0, 0, 0);
+    setDate(chosen);
+  };
+
+  const steps = [!!type, !!motif.trim(), !!date, !!file];
+  const done = steps.filter(Boolean).length;
+
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      {/* Header */}
-      <ThemeHarder
-        title={"Nouvelle Demande"}
-        onBackPress={() => {
-          navigation.goBack();
-        }}
+    <View style={styles.container}>
+      <AppHeader
+        title="Nouvelle demande"
+        subtitle={`${done}/4 informations complétées`}
+        onBack={() => navigation.goBack()}
       />
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerTitle}>Nouvelle demande</Text>
-          <Text style={styles.headerSubtitle}>
-            Remplissez les informations ci-dessous
-          </Text>
-        </View>
-      </View>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        {/* Type */}
-        <View style={styles.section}>
-          <Text style={styles.label}>
-            Type de demande
-            <Text style={styles.required}> *</Text>
-          </Text>
-
-          <Pressable
-            style={styles.select}
-            onPress={() => setShowTypes(!showTypes)}
-          >
-            <View style={styles.selectLeft}>
-              <View style={styles.fieldIcon}>
-                <FileText size={SIZES.iconMD} color={COLORS.primary} />
-              </View>
-
-              <Text
-                style={[styles.selectText, !selectedType && styles.placeholder]}
-              >
-                {selectedType?.label ?? "Sélectionner un type"}
-              </Text>
-            </View>
-
-            <ChevronDown size={SIZES.iconMD} color={COLORS.textSecondary} />
-          </Pressable>
-
-          {showTypes && (
-            <View style={styles.options}>
-              {TYPES.map((item) => (
-                <Pressable
-                  key={item.value}
-                  style={[
-                    styles.option,
-                    type === item.value && styles.optionSelected,
-                  ]}
-                  onPress={() => {
-                    setType(item.value);
-                    setShowTypes(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.optionText,
-                      type === item.value && styles.optionTextSelected,
-                    ]}
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: insets.bottom + SIZES.space2XL },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <AppText variant="title" style={styles.section}>
+            1. Type de demande
+          </AppText>
+          <View style={styles.types}>
+            {DEMANDE_TYPES.map((t) => {
+              const selected = type === t.value;
+              return (
+                <View key={t.value} style={styles.typeItem}>
+                  <Card
+                    onPress={() => setType(t.value)}
+                    highlighted={selected}
+                    style={styles.typeCard}
+                    accessibilityLabel={t.label}
                   >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </View>
+                    <IconBox icon={t.icon} color={t.color} size={42} solid={selected} />
+                    <AppText variant="subtitle">{t.label}</AppText>
+                    <AppText variant="caption" numberOfLines={2}>
+                      {t.description}
+                    </AppText>
+                  </Card>
+                </View>
+              );
+            })}
+          </View>
 
-        {/* Date */}
-        <View style={styles.section}>
-          <Text style={styles.label}>Date</Text>
-
-          <Pressable
-            style={styles.inputContainer}
-            onPress={() => setShowPicker(true)}
-          >
-            <CalendarDays size={SIZES.iconMD} color={COLORS.textSecondary} />
-
-            <Text style={[styles.dateText, !date && styles.placeholder]}>
-              {date ? formatDisplay(date) : "JJ/MM/AAAA"}
-            </Text>
-
-            {date && (
-              <Pressable onPress={() => setDate(null)} hitSlop={10}>
-                <X size={SIZES.iconMD} color={COLORS.textSecondary} />
-              </Pressable>
-            )}
-          </Pressable>
-
-          {showPicker && (
-            <DateTimePicker
-              value={date ?? new Date()}
-              mode="date"
-              display={Platform.OS === "ios" ? "inline" : "default"}
-              minimumDate={getToday()}
-              onChange={handleDateChange}
+          <AppText variant="title" style={styles.section}>
+            2. Détails
+          </AppText>
+          <Card>
+            <TextField
+              label="Motif"
+              placeholder="Expliquez votre demande en quelques phrases..."
+              value={motif}
+              onChangeText={setMotif}
+              multiline
+              maxLength={255}
+              hint={`${motif.length}/255 caractères`}
             />
-          )}
-        </View>
 
-        {/* Motif */}
-        <View style={styles.section}>
-          <Text style={styles.label}>
-            Motif
-            <Text style={styles.required}> *</Text>
-          </Text>
+            <AppText variant="label" style={{ marginBottom: SIZES.spaceSM }}>
+              Date concernée
+            </AppText>
+            <Pressable
+              style={styles.dateInput}
+              onPress={() => setShowPicker(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Date : ${date ? formatDisplay(date) : "non choisie"}`}
+            >
+              <CalendarDays size={20} color={COLORS.primary} />
+              <AppText style={{ flex: 1 }} color={date ? COLORS.text : COLORS.textMuted}>
+                {date ? formatDisplay(date) : "Choisir une date"}
+              </AppText>
+              {date && (
+                <Pressable onPress={() => setDate(null)} hitSlop={10}>
+                  <X size={18} color={COLORS.textSecondary} />
+                </Pressable>
+              )}
+            </Pressable>
+            {showPicker && (
+              <DateTimePicker
+                value={date ?? new Date()}
+                mode="date"
+                display={Platform.OS === "ios" ? "inline" : "default"}
+                minimumDate={getToday()}
+                onValueChange={handleDateChange}
+                  onDismiss={() => setShowPicker(false)}
+              />
+            )}
+          </Card>
 
-          <TextInput
-            value={motif}
-            onChangeText={setMotif}
-            placeholder="Expliquez votre demande..."
-            placeholderTextColor={COLORS.textMuted}
-            multiline
-            textAlignVertical="top"
-            style={styles.textarea}
-          />
-
-          <Text style={styles.helper}>
-            Décrivez brièvement la raison de votre demande.
-          </Text>
-        </View>
-
-        {/* Pièce jointe */}
-        <View style={styles.section}>
-          <Text style={styles.label}>Pièce jointe</Text>
-
+          <AppText variant="title" style={styles.section}>
+            3. Justificatif (PDF)
+          </AppText>
           {!file ? (
             <Pressable
-              style={({ pressed }) => [
-                styles.attachmentButton,
-                pressed && styles.pressed,
-              ]}
               onPress={handleAttachment}
+              style={({ pressed }) => [styles.dropzone, pressed && { opacity: 0.8 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Ajouter un fichier PDF"
             >
-              <Paperclip size={SIZES.iconMD} color={COLORS.primary} />
-
-              <View style={styles.attachmentContent}>
-                <Text style={styles.attachmentTitle}>Ajouter un fichier</Text>
-                <Text style={styles.attachmentSubtitle}>PDF, JPG ou PNG</Text>
-              </View>
+              <IconBox icon={Paperclip} color={COLORS.primary} size={48} />
+              <AppText variant="subtitle" color={COLORS.primary}>
+                Ajouter un fichier
+              </AppText>
+              <AppText variant="caption">PDF uniquement, 10 Mo maximum</AppText>
             </Pressable>
           ) : (
-            <View style={styles.fileCard}>
-              <View style={styles.fileIcon}>
-                <FileText size={SIZES.iconMD} color={COLORS.primary} />
+            <Card style={styles.fileCard}>
+              <IconBox icon={FileText} color={COLORS.danger} size={44} />
+              <View style={{ flex: 1 }}>
+                <AppText weight="700" numberOfLines={1}>
+                  {file.name}
+                </AppText>
+                <View style={styles.fileOk}>
+                  <CheckCircle2 size={14} color={COLORS.success} />
+                  <AppText variant="caption" color={COLORS.success}>
+                    Prêt à envoyer {formatSize(file.size) && `· ${formatSize(file.size)}`}
+                  </AppText>
+                </View>
               </View>
-
-              <Text style={styles.fileName} numberOfLines={1}>
-                {file.name}
-              </Text>
-
               <Pressable
                 onPress={() => setFile(null)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Retirer le fichier"
                 style={styles.removeButton}
               >
-                <X size={SIZES.iconMD} color={COLORS.textSecondary} />
+                <X size={18} color={COLORS.textSecondary} />
               </Pressable>
-            </View>
-          )}
-        </View>
-
-        {/* Information */}
-        <View style={styles.infoBox}>
-          <Text style={styles.infoTitle}>À savoir</Text>
-
-          <Text style={styles.infoText}>
-            Votre demande sera transmise à l'administration pour traitement.
-          </Text>
-        </View>
-
-        {/* Submit */}
-        <Pressable
-          onPress={handleSubmit}
-          disabled={mutation.isPending}
-          style={({ pressed }) => [
-            styles.submitButton,
-            pressed && styles.submitPressed,
-            mutation.isPending && styles.submitDisabled,
-          ]}
-        >
-          {mutation.isPending ? (
-            <ActivityIndicator color={COLORS.white} />
-          ) : (
-            <Send size={SIZES.iconMD} color={COLORS.white} />
+            </Card>
           )}
 
-          <Text style={styles.submitText}>
-            {mutation.isPending ? "Envoi..." : "Envoyer la demande"}
-          </Text>
-        </Pressable>
+          <View style={styles.info}>
+            <Info size={18} color={COLORS.info} />
+            <AppText variant="caption" color={COLORS.info} style={{ flex: 1 }}>
+              Votre demande est transmise à l&apos;administration. Vous recevrez une
+              notification dès qu&apos;elle sera traitée.
+            </AppText>
+          </View>
 
-        <View style={styles.bottomSpace} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+          <Button
+            title={mutation.isPending ? "Envoi..." : "Envoyer la demande"}
+            icon={Send}
+            onPress={handleSubmit}
+            loading={mutation.isPending}
+            style={{ marginTop: SIZES.spaceXL }}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-
-  header: {
-    minHeight: 82,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: SIZES.spaceLG,
-    paddingTop: SIZES.spaceLG,
-    paddingBottom: SIZES.spaceMD,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-
-  headerTitle: {
-    fontSize: SIZES.textXL,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-
-  headerSubtitle: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-  },
-
-  content: {
-    padding: SIZES.spaceLG,
-  },
-
-  section: {
-    marginBottom: SIZES.spaceLG,
-  },
-
-  label: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.text,
-    marginBottom: SIZES.spaceSM,
-  },
-
-  required: {
-    color: COLORS.danger,
-  },
-
-  select: {
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: SIZES.spaceLG },
+  section: { marginTop: SIZES.spaceMD, marginBottom: SIZES.spaceMD },
+  types: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
+  typeItem: { width: "50%", padding: 6 },
+  typeCard: { gap: 6, minHeight: 132 },
+  dateInput: {
     minHeight: SIZES.inputHeight,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    paddingHorizontal: SIZES.spaceMD,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  selectLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-  },
-
-  fieldIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: SIZES.radiusSM,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: SIZES.spaceSM,
-  },
-
-  selectText: {
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  placeholder: {
-    color: COLORS.textMuted,
-  },
-
-  options: {
-    marginTop: SIZES.spaceXS,
-    backgroundColor: COLORS.surface,
+    gap: SIZES.spaceMD,
+    paddingHorizontal: SIZES.spaceLG,
     borderRadius: SIZES.radiusMD,
     borderWidth: 1,
     borderColor: COLORS.border,
-    overflow: "hidden",
-    ...SHADOWS.small,
-  },
-
-  option: {
-    paddingHorizontal: SIZES.spaceMD,
-    paddingVertical: SIZES.spaceMD,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-
-  optionSelected: {
-    backgroundColor: COLORS.primaryLight,
-  },
-
-  optionText: {
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  optionTextSelected: {
-    color: COLORS.primary,
-    fontWeight: 500,
-  },
-
-  inputContainer: {
-    height: SIZES.inputHeight,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    paddingHorizontal: SIZES.spaceMD,
-    flexDirection: "row",
+  },
+  dropzone: {
     alignItems: "center",
-  },
-
-  dateText: {
-    flex: 1,
-    marginLeft: SIZES.spaceSM,
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  textarea: {
-    minHeight: 130,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    paddingHorizontal: SIZES.spaceMD,
-    paddingVertical: SIZES.spaceMD,
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
-  helper: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textXS,
-    color: COLORS.textMuted,
-  },
-
-  attachmentButton: {
-    minHeight: 72,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    gap: 6,
+    paddingVertical: SIZES.spaceXL,
+    borderRadius: SIZES.radiusLG,
+    borderWidth: 2,
     borderStyle: "dashed",
-    borderRadius: SIZES.radiusMD,
-    padding: SIZES.spaceMD,
-    flexDirection: "row",
-    alignItems: "center",
+    borderColor: COLORS.primaryLight,
+    backgroundColor: COLORS.primarySoft,
   },
-
-  pressed: {
-    opacity: 0.7,
-  },
-
-  attachmentContent: {
-    marginLeft: SIZES.spaceMD,
-  },
-
-  attachmentTitle: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.text,
-  },
-
-  attachmentSubtitle: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textXS,
-    color: COLORS.textMuted,
-  },
-
-  fileCard: {
-    minHeight: 60,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusMD,
-    padding: SIZES.spaceSM,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  fileIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: SIZES.radiusSM,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  fileName: {
-    flex: 1,
-    marginHorizontal: SIZES.spaceSM,
-    fontSize: SIZES.textSM,
-    color: COLORS.text,
-  },
-
+  fileCard: { flexDirection: "row", alignItems: "center", gap: SIZES.spaceMD },
+  fileOk: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
   removeButton: {
     width: 36,
     height: 36,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
   },
-
-  infoBox: {
-    backgroundColor: COLORS.infoLight,
-    borderRadius: SIZES.radiusMD,
-    padding: SIZES.spaceMD,
-    marginBottom: SIZES.spaceLG,
-  },
-
-  infoTitle: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.info,
-    marginBottom: SIZES.spaceXS,
-  },
-
-  infoText: {
-    fontSize: SIZES.textXS,
-    lineHeight: 18,
-    color: COLORS.textSecondary,
-  },
-
-  submitButton: {
-    height: SIZES.buttonHeight,
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusMD,
+  info: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
     gap: SIZES.spaceSM,
-    ...SHADOWS.small,
-  },
-
-  submitPressed: {
-    backgroundColor: COLORS.primaryDark,
-  },
-
-  submitDisabled: {
-    opacity: 0.7,
-  },
-
-  submitText: {
-    fontSize: SIZES.textMD,
-    fontWeight: 500,
-    color: COLORS.white,
-  },
-
-  bottomSpace: {
-    height: SIZES.space2XL,
+    marginTop: SIZES.spaceLG,
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusMD,
+    backgroundColor: COLORS.infoLight,
   },
 });

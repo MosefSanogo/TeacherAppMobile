@@ -1,209 +1,282 @@
-import CoursCard from "@/components/coursCard";
-import { ErrorState } from "@/components/ErrorState";
-import HomeHeader from "@/components/homeHeader";
-import QuickActionCard from "@/components/quickActionCard";
-import ThemedScrollView from "@/components/themed-scroll-view";
-import { ThemedText } from "@/components/themed-text";
-import { ThemedView } from "@/components/themed-view";
-import { COLORS, SIZES } from "@/constants/theme";
-import { useAuth } from "@/context/AuthContext";
-import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
-import emploiService from "@/services/emploi.service";
-import Ionicons from "@expo/vector-icons/Ionicons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
 import {
   BarChart3,
-  CalendarMinus,
+  CalendarDays,
+  ChevronRight,
   ClipboardList,
+  FilePlus2,
   FileText,
-  Users,
-  WalletMinimal,
+  LucideIcon,
+  Mail,
+  UserCheck,
+  Wallet,
 } from "lucide-react-native";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { useMemo } from "react";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+
+import CourseCard from "@/components/CourseCard";
+import { ErrorState } from "@/components/ErrorState";
+import {
+  AppHeader,
+  AppText,
+  Avatar,
+  Card,
+  EmptyState,
+  HeaderActions,
+  IconBox,
+  LoadingState,
+  SectionHeader,
+} from "@/components/ui";
+import { COLORS, SIZES } from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
+import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
+import { useNotificationsSummary } from "@/hooks/use-notifications-summary";
+import { RootStackParamList } from "@/navigation/stacks/ScolariteStack";
+import emploiService from "@/services/emploi.service";
+import { greeting } from "@/utils/date";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
+
+type Action = {
+  title: string;
+  subtitle: string;
+  icon: LucideIcon;
+  color: string;
+  onPress: () => void;
+};
+
+const QuickAction = ({ title, subtitle, icon, color, onPress }: Action) => (
+  <Card onPress={onPress} style={styles.action} accessibilityLabel={title}>
+    <IconBox icon={icon} color={color} size={46} />
+    <View>
+      <AppText variant="subtitle" numberOfLines={1}>
+        {title}
+      </AppText>
+      <AppText variant="caption" numberOfLines={1}>
+        {subtitle}
+      </AppText>
+    </View>
+  </Card>
+);
 
 const HomeScreen = () => {
-  const navigation = useNavigation<ScolariteStackNavigationProp>();
-  const [annee, setAnnee] = useState("2025-2026");
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const annee = useAnneeScolaire();
   const { userInfo } = useAuth();
-  useFocusEffect(
-    useCallback(() => {
-      const load = async () => {
-        const ecole = await AsyncStorage.getItem("anneeScolaire");
-        setAnnee(ecole || "");
-      };
-      load();
-    }, []),
-  );
+  const { messages } = useNotificationsSummary();
+
   const {
-    data: planningData = [],
+    data: planningData,
     isLoading,
     isError,
     error,
     refetch,
+    isRefetching,
   } = useQuery({
     queryKey: ["planningToday", userInfo?.id, annee],
-    queryFn: async () => {
-      try {
-        return await emploiService.getTodayEmploi(Number(userInfo?.id), annee);
-      } catch (error) {
-        return [];
-      }
-    },
+    queryFn: () => emploiService.getTodayEmploi(Number(userInfo?.id), annee),
+    enabled: !!userInfo?.id && !!annee,
   });
-  if (isError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork = error.message === "NETWORK_ERROR" || !error;
 
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={error.message}
-        onRetry={() => refetch()}
-      />
-    );
-  }
-  const randomColor = `#${Math.floor(Math.random() * 16777215)
-    .toString(16)
-    .padStart(6, "0")}`;
+  const cours = useMemo(
+    () =>
+      [...(planningData ?? [])].sort((a: any, b: any) =>
+        String(a.heure_debut).localeCompare(String(b.heure_debut)),
+      ),
+    [planningData],
+  );
+
+  const today = new Date().toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+
+  const actions: Action[] = [
+    {
+      title: "Évaluation",
+      subtitle: "Créer et noter",
+      icon: ClipboardList,
+      color: COLORS.primary,
+      onPress: () => navigation.navigate("Evaluations"),
+    },
+    {
+      title: "Présences",
+      subtitle: "Faire l'appel",
+      icon: UserCheck,
+      color: COLORS.success,
+      onPress: () => navigation.navigate("Presences"),
+    },
+    {
+      title: "Compositions",
+      subtitle: "Saisir les notes",
+      icon: FileText,
+      color: COLORS.secondary,
+      onPress: () => navigation.navigate("Compositions"),
+    },
+    {
+      title: "Résultats",
+      subtitle: "Notes des élèves",
+      icon: BarChart3,
+      color: COLORS.purple,
+      onPress: () => navigation.navigate("Resultats"),
+    },
+    {
+      title: "Demande",
+      subtitle: "Absence, document…",
+      icon: FilePlus2,
+      color: COLORS.warning,
+      onPress: () => navigation.navigate("NouvelleDemande"),
+    },
+    {
+      title: "Paie",
+      subtitle: "Historique",
+      icon: Wallet,
+      color: COLORS.danger,
+      onPress: () => navigation.navigate("HistoriquePaie"),
+    },
+  ];
+
+  const fullName = `${userInfo?.prenom ?? ""} ${userInfo?.nom ?? ""}`.trim();
+
   return (
-    <ThemedView style={style.container}>
-      <ThemedText style={style.title}></ThemedText>
-      <ThemedScrollView>
-        <HomeHeader title="Eduq Enseignant" subtitle="Espace enseignant" />
-        <View style={style.planning}>
-          <ThemedText style={{ color: COLORS.primary }}>
-            Bonjour, {userInfo?.prenom} {userInfo?.nom}
-          </ThemedText>
-          <ThemedText type="subtitle">Bonjour 👋</ThemedText>
-          <ThemedText
-            style={{ fontSize: SIZES.textXS, color: COLORS.textSecondary }}
-          >
-            Voici votre journée et vos prochaines tâches.
-          </ThemedText>
-          <View style={{ flexDirection: "row", gap: 5, marginTop: 8 }}>
-            <Ionicons size={22} name="calendar" color={COLORS.primary} />
-            <ThemedText>Planning du jour</ThemedText>
-          </View>
-          <View style={{ flex: 1 }}>
-            {planningData.length > 0 &&
-              planningData.map((item: any, i: any) => {
-                return (
-                  <CoursCard
-                    key={i}
-                    matiere={item.matiere}
-                    classe={item.nom_classe}
-                    heureDebut={item.heure_debut}
-                    heureFin={item.heure_fin}
-                    couleur={randomColor}
-                    onPress={() => {}}
-                  />
-                );
-              })}
-            {isLoading && (
-              <ActivityIndicator size="large" color={COLORS.primary} />
-            )}
-            {planningData.length === 0 && !isLoading && (
-              <ThemedText>Aucun planning trouvé</ThemedText>
-            )}
-          </View>
-        </View>
-        <ThemedText
-          type="subtitle"
-          style={{ marginHorizontal: 15, marginTop: 15 }}
+    <View style={styles.container}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: SIZES.space2XL }}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            colors={[COLORS.primary]}
+            tintColor={COLORS.white}
+          />
+        }
+      >
+        <AppHeader
+          eyebrow={today.charAt(0).toUpperCase() + today.slice(1)}
+          title={`${greeting()}, ${userInfo?.prenom ?? ""}`}
+          subtitle={annee ? `Année scolaire ${annee}` : undefined}
+          right={<HeaderActions />}
         >
-          Accès rapide
-        </ThemedText>
-        <View style={style.actionsGrid}>
-          <View style={style.actionsGridView}>
-            <QuickActionCard
-              title="Évaluations"
-              subtitle="Saisir les notes"
-              icon={ClipboardList}
-              color={COLORS.primary}
-              onPress={() => navigation.navigate("Evaluations")}
-            />
-
-            <QuickActionCard
-              title="Compositions"
-              subtitle="Gérer les compositions"
-              icon={FileText}
-              color={COLORS.secondary}
-              onPress={() => navigation.navigate("Compositions")}
-            />
+          <View style={styles.summary}>
+            <Avatar name={fullName || "?"} image={userInfo?.img} size={48} />
+            <View style={{ flex: 1 }}>
+              <AppText weight="700" color={COLORS.white} numberOfLines={1}>
+                {fullName}
+              </AppText>
+              <AppText variant="caption" color="rgba(255,255,255,0.85)">
+                {isLoading
+                  ? "Chargement de votre journée..."
+                  : cours.length === 0
+                    ? "Aucun cours aujourd'hui"
+                    : `${cours.length} cours aujourd'hui`}
+              </AppText>
+            </View>
           </View>
-          <View style={style.actionsGridView}>
-            <QuickActionCard
-              title="Présences"
-              subtitle="Faire l'appel"
-              icon={Users}
-              color={COLORS.info}
-              onPress={() => navigation.navigate("Presences")}
-            />
+        </AppHeader>
 
-            <QuickActionCard
-              title="Résultats"
-              subtitle="Consulter les résultats"
-              icon={BarChart3}
-              color={COLORS.success}
-              onPress={() => navigation.navigate("Resultats")}
-            />
-          </View>
-          <View style={style.actionsGridView}>
-            <QuickActionCard
-              title="Demande"
-              subtitle="Faire une demande"
-              icon={CalendarMinus}
-              color={COLORS.warning}
-              onPress={() =>
-                navigation.navigate("MainTabs", { screen: "Demandes" })
-              }
-            />
+        <View style={styles.body}>
+          {messages > 0 && (
+            <Pressable
+              onPress={() => navigation.navigate("Messages")}
+              style={({ pressed }) => [styles.alert, pressed && { opacity: 0.85 }]}
+              accessibilityRole="button"
+            >
+              <IconBox icon={Mail} color={COLORS.white} size={40} solid />
+              <View style={{ flex: 1 }}>
+                <AppText weight="700" color={COLORS.primaryDark}>
+                  {messages} nouveau{messages > 1 ? "x" : ""} message
+                  {messages > 1 ? "s" : ""}
+                </AppText>
+                <AppText variant="caption" color={COLORS.primary}>
+                  De la part de l&apos;administration
+                </AppText>
+              </View>
+              <ChevronRight size={20} color={COLORS.primary} />
+            </Pressable>
+          )}
 
-            <QuickActionCard
-              title="Historique"
-              subtitle="Accéder à l'historique de paie"
-              icon={WalletMinimal}
-              color={COLORS.danger}
-              onPress={() => navigation.navigate("HistoriquePaie")}
-            />
+          <SectionHeader
+            title="Aujourd'hui"
+            subtitle="Votre emploi du temps du jour"
+            actionLabel="Semaine"
+            onAction={() => navigation.navigate("MainTabs", { screen: "Planning" })}
+          />
+
+          {isError ? (
+            <Card>
+              <ErrorState
+                isNetworkError={isNetworkError(error)}
+                message={getErrorMessage(error)}
+                onRetry={() => refetch()}
+              />
+            </Card>
+          ) : isLoading || !annee ? (
+            <LoadingState label="Chargement du planning..." />
+          ) : cours.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={CalendarDays}
+                title="Pas de cours aujourd'hui"
+                message="Profitez-en pour préparer vos évaluations."
+              />
+            </Card>
+          ) : (
+            <View style={{ gap: SIZES.spaceMD }}>
+              {cours.map((item: any, i: number) => (
+                <CourseCard
+                  key={item.id ?? i}
+                  matiere={item.matiere}
+                  classe={item.nom_classe}
+                  heureDebut={item.heure_debut}
+                  heureFin={item.heure_fin}
+                  isToday
+                />
+              ))}
+            </View>
+          )}
+
+          <SectionHeader title="Accès rapide" />
+          <View style={styles.grid}>
+            {actions.map((action) => (
+              <View key={action.title} style={styles.gridItem}>
+                <QuickAction {...action} />
+              </View>
+            ))}
           </View>
         </View>
-      </ThemedScrollView>
-    </ThemedView>
+      </ScrollView>
+    </View>
   );
 };
 
 export default HomeScreen;
-const style = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginTop: -32,
-    backgroundColor: "#3333",
-  },
-  planning: {
-    flexDirection: "column",
-    gap: 5,
-    padding: 15,
-    backgroundColor: `${COLORS.primary}18`,
-    borderRadius: SIZES.radiusLG,
-    marginHorizontal: 15,
-  },
-  actionsGrid: {
-    gap: 8,
-    padding: 15,
-    marginHorizontal: -SIZES.spaceXS,
-  },
-  actionsGridView: {
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.background },
+  summary: {
     flexDirection: "row",
-    gap: 8,
+    alignItems: "center",
+    gap: SIZES.spaceMD,
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusLG,
+    backgroundColor: "rgba(255,255,255,0.14)",
   },
+  body: { paddingHorizontal: SIZES.spaceLG },
+  alert: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.spaceMD,
+    marginTop: SIZES.spaceLG,
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusLG,
+    backgroundColor: COLORS.primaryLight,
+  },
+  grid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
+  gridItem: { width: "50%", padding: 6 },
+  action: { gap: SIZES.spaceMD, minHeight: 124 },
 });

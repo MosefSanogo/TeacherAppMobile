@@ -1,41 +1,59 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
-import axios from "axios";
+import { create } from "axios";
+import { getToken } from "./token-storage";
 
-export const api = axios.create({
-  baseURL: "http://192.168.1.218:5000/api",
+// L'URL de l'API se configure dans .env (EXPO_PUBLIC_API_URL).
+// Sur un téléphone, "localhost" désigne le téléphone lui-même :
+// utilisez l'adresse IP de la machine qui fait tourner le backend.
+export const API_URL =
+  process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.1.218:5000/api";
+
+export const api = create({
+  baseURL: API_URL,
+  timeout: 20000,
 });
+
+// Appelé quand le serveur répond 401 (token expiré ou invalide).
+// L'AuthContext y branche sa fonction de déconnexion.
+let onUnauthorized: (() => void) | null = null;
+
+export const setUnauthorizedHandler = (handler: (() => void) | null) => {
+  onUnauthorized = handler;
+};
 
 // Intercepteur : s'exécute automatiquement AVANT chaque requête HTTP
 api.interceptors.request.use(
   async (config) => {
-    // 1. Récupération du token stocké
-    const token = await AsyncStorage.getItem("userToken");
+    const token = await getToken();
 
-    // 2. Si le token existe, on l'injecte dans le header
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
 
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  },
+  (error) => Promise.reject(error),
 );
 
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    // Vérifier l'état réel de la connexion internet
-    const netState = await NetInfo.fetch();
-
-    if (!netState.isConnected) {
-      return Promise.reject(new Error("NETWORK_ERROR"));
+    // Pas de réponse du serveur : réseau coupé ou serveur injoignable
+    if (!error.response) {
+      const netState = await NetInfo.fetch();
+      if (netState.isConnected === false) {
+        return Promise.reject(new Error("NETWORK_ERROR"));
+      }
+      return Promise.reject(new Error("SERVER_UNREACHABLE"));
     }
 
-    if (!error.response) {
-      return Promise.reject(new Error("SERVER_UNREACHABLE"));
+    // Session expirée : on déconnecte (sauf pour la tentative de connexion,
+    // où un 401 signifie simplement "identifiants invalides")
+    const isLoginRequest = String(error.config?.url ?? "").includes(
+      "/auth/login",
+    );
+    if (error.response.status === 401 && !isLoginRequest) {
+      onUnauthorized?.();
     }
 
     return Promise.reject(error);

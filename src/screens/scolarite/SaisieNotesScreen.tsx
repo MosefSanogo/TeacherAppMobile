@@ -1,22 +1,32 @@
-import { Save } from "lucide-react-native";
-import { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
+  useNavigation,
+  usePreventRemove,
+  useRoute,
+} from "@react-navigation/native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Save, Search, Users } from "lucide-react-native";
+import { ComponentRef, useMemo, useRef, useState } from "react";
+import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ErrorState } from "@/components/ErrorState";
-import ThemeEmptyData from "@/components/theme-empty-data";
-import ThemeHarder from "@/components/theme-hearder";
-import ThemedSearchBar from "@/components/theme-search-box";
+import {
+  AppHeader,
+  AppText,
+  Avatar,
+  Button,
+  EmptyState,
+  LoadingState,
+  SearchBar,
+} from "@/components/ui";
 import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
 import {
   NoteForm,
@@ -25,8 +35,7 @@ import {
 import evaluationService from "@/services/evaluation.service";
 import noteService from "@/services/note.service";
 import studentService from "@/services/student.service";
-import { useNavigation, useRoute } from "@react-navigation/native";
-import { useQuery } from "@tanstack/react-query";
+import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
 type Eleve = {
   id: number;
@@ -36,579 +45,343 @@ type Eleve = {
 };
 
 export default function SaisieNotesScreen() {
-  const [eleves, setEleves] = useState<Eleve[]>([]);
-  const [searchValue, setSearchValue] = useState<string>("");
-  const [edit, setEdit] = useState(false);
-  const [loader, setLoader] = useState(false);
   const navigation = useNavigation<ScolariteStackNavigationProp>();
-  const route = useRoute();
-  const { noteForm } = route.params as { noteForm: NoteForm };
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const { noteForm } = useRoute().params as { noteForm: NoteForm };
+
+  // notes saisies, par id d'élève
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [searchValue, setSearchValue] = useState("");
+  const [edit, setEdit] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [loader, setLoader] = useState(false);
+  const inputs = useRef<Record<number, ComponentRef<typeof TextInput> | null>>(
+    {},
+  );
+
   const {
-    data: students = [],
-    isLoading: loading,
+    data: students,
+    isLoading,
     error,
     isError,
     refetch,
   } = useQuery({
     queryKey: ["eleves", noteForm.classeId, noteForm.annee],
-    queryFn: async () => {
-      try {
-        const data = await studentService.getStudents(
-          noteForm.classeId,
-          noteForm.annee,
-        );
-        return data;
-      } catch (error) {
-        return [];
-      }
-    },
+    queryFn: () => studentService.getStudents(noteForm.classeId, noteForm.annee),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 
-  useEffect(() => {
-    if (students) {
-      setEleves(
-        students.map((eleve: any) => ({
-          id: eleve.id,
-          nom: eleve.nom,
-          prenom: eleve.prenom,
-        })),
-      );
-    }
-  }, [students]);
+  // liste dérivée : élèves de la classe (ordre alphabétique) + note saisie
+  const eleves: Eleve[] = useMemo(
+    () =>
+      [...(students ?? [])]
+        .sort((a, b) => `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`))
+        .map((e) => ({ id: e.id, nom: e.nom, prenom: e.prenom, note: notes[e.id] })),
+    [students, notes],
+  );
+
+  const q = searchValue.trim().toLowerCase();
+  const elevesFilter = eleves.filter(
+    (e) =>
+      (e.nom ?? "").toLowerCase().includes(q) ||
+      (e.prenom ?? "").toLowerCase().includes(q),
+  );
+
+  const saisies = eleves.filter((e) => e.note !== undefined && e.note !== "");
+  const moyenne =
+    saisies.length > 0
+      ? saisies.reduce((s, e) => s + Number(e.note), 0) / saisies.length
+      : null;
+  const progress = eleves.length > 0 ? saisies.length / eleves.length : 0;
 
   const handleNoteChange = (id: number, value: string) => {
-    // Autorise uniquement les nombres et le point
-    const cleanedValue = value.replace(",", ".").replace(/[^0-9.]/g, "");
-
-    // Évite plusieurs points
-    const parts = cleanedValue.split(".");
-
-    if (parts.length > 2) {
-      return;
-    }
-
-    // Vérifie que la note ne dépasse pas la note maximale
-    const numericValue = Number(cleanedValue);
-
-    if (cleanedValue !== "" && numericValue > noteForm.noteSur) {
-      return;
-    }
+    // chiffres et un seul séparateur décimal
+    const cleaned = value.replace(",", ".").replace(/[^0-9.]/g, "");
+    if (cleaned.split(".").length > 2) return;
+    if (cleaned !== "" && Number(cleaned) > noteForm.noteSur) return;
     setEdit(true);
-    setEleves((current) =>
-      current.map((eleve) =>
-        eleve.id === id
-          ? {
-              ...eleve,
-              note: cleanedValue,
-            }
-          : eleve,
-      ),
-    );
+    setNotes((current) => ({ ...current, [id]: cleaned }));
   };
 
-  const handleSave = async () => {
+  const focusNext = (index: number) => {
+    const next = elevesFilter[index + 1];
+    if (next) inputs.current[next.id]?.focus();
+  };
+
+  const saveNotes = async () => {
     setLoader(true);
-    const notes = eleves.map((eleve) => ({
-      id: eleve.id,
-      prenom: eleve.prenom,
-      nom: eleve.nom,
-      note: eleve.note ? Number(eleve.note) : null,
+    const payload = eleves.map((e) => ({
+      id: e.id,
+      prenom: e.prenom,
+      nom: e.nom,
+      note: e.note ? Number(e.note) : 0,
     }));
 
     try {
-      let response = null;
       if (noteForm.type === "evaluation") {
-        response = await noteService.create({
-          eleves: notes,
-          idE: noteForm.evalId,
-        });
-      } else if (noteForm.type === "composition") {
-        response = await noteService.createComp({
-          eleves: notes.map((item) => ({ id: item.id, note: item.note })),
+        await noteService.create({ eleves: payload, idE: Number(noteForm.evalId) });
+      } else {
+        await noteService.createComp({
+          eleves: payload.map((item) => ({ id: item.id, note: item.note })),
           mat: noteForm.matiere,
           annee: noteForm.annee,
           idC: noteForm.classeId,
           idE: Number(noteForm.evalId),
         });
       }
-      setLoader(false);
-      if (response) {
-        Alert.alert(
-          "Confirmation",
-          "Les notes ont été enregsitrées avec succès",
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                navigation.reset({
-                  index: 0,
-                  routes: [
-                    { name: "MainTabs", params: { screen: "Scolarite" } },
-                  ],
-                });
-              },
-            },
-          ],
-          { cancelable: false },
-        );
-      }
-    } catch (error: any) {
+      setSaved(true);
+      queryClient.invalidateQueries({ queryKey: ["notes-eval"] });
+      queryClient.invalidateQueries({ queryKey: ["notes-compo"] });
       Alert.alert(
-        "Erreur",
-        "Impossible d'enregistrer les notes. Veuillez reessayer.",
+        "Notes enregistrées",
+        `${payload.length} note(s) enregistrée(s) avec succès.`,
+        [
+          {
+            text: "OK",
+            onPress: () =>
+              navigation.reset({
+                index: 0,
+                routes: [{ name: "MainTabs", params: { screen: "Scolarite" } }],
+              }),
+          },
+        ],
+        { cancelable: false },
       );
+    } catch (e) {
+      Alert.alert("Impossible d'enregistrer les notes", getErrorMessage(e));
+    } finally {
       setLoader(false);
     }
   };
 
-  const handleBack = async () => {
-    try {
-      if (edit) {
-        Alert.alert(
-          "Confirmation",
-          "Voulez-vous vraiment quitter sans enregistrer ?",
-          [
-            {
-              text: "Annuler",
-              onPress: () => {},
-              style: "cancel",
-            },
-            {
-              text: "Quitter",
-              onPress: async () => {
-                try {
-                  if (noteForm.type === "evaluation") {
-                    await evaluationService.deleteEval(Number(noteForm.evalId));
-                  }
-                  navigation.goBack();
-                } catch (error) {}
-              },
-              style: "destructive",
-            },
-          ],
-          { cancelable: true },
-        );
-      } else {
-        try {
-          if (noteForm.type === "evaluation") {
-            await evaluationService.deleteEval(Number(noteForm.evalId));
-          }
-          navigation.goBack();
-        } catch (error) {}
-      }
-    } catch (error) {}
+  const handleSave = () => {
+    if (eleves.length === 0) {
+      Alert.alert("Information", "Aucun élève dans cette classe.");
+      return;
+    }
+    const manquantes = eleves.length - saisies.length;
+    if (manquantes > 0) {
+      Alert.alert(
+        "Notes manquantes",
+        `${manquantes} élève(s) n'ont pas de note. Elles seront enregistrées à 0. Continuer ?`,
+        [
+          { text: "Compléter", style: "cancel" },
+          { text: "Enregistrer", onPress: () => saveNotes() },
+        ],
+      );
+      return;
+    }
+    saveNotes();
   };
 
-  if (isError) {
-    // On détecte si c'est une erreur réseau ou autre
-    const isNetwork = error?.message === "NETWORK_ERROR" || !error;
+  // Quitter l'écran (bouton retour, retour Android, geste iOS) :
+  // - avec des notes saisies, on demande confirmation ;
+  // - une évaluation créée mais jamais notée est supprimée.
+  // Désactivé une fois les notes enregistrées.
+  usePreventRemove(!saved && (edit || noteForm.type === "evaluation"), ({ data }) => {
+    const leave = async () => {
+      try {
+        if (noteForm.type === "evaluation") {
+          await evaluationService.deleteEval(Number(noteForm.evalId));
+        }
+      } catch {
+        // l'évaluation restera dans la liste "à noter" : pas bloquant
+      } finally {
+        navigation.dispatch(data.action);
+      }
+    };
 
-    return (
-      <ErrorState
-        isNetworkError={isNetwork}
-        message={error?.message}
-        onRetry={() => refetch()}
-      />
+    if (!edit) {
+      leave();
+      return;
+    }
+    Alert.alert(
+      "Quitter sans enregistrer ?",
+      "Les notes saisies seront perdues.",
+      [
+        { text: "Rester", style: "cancel" },
+        { text: "Quitter", style: "destructive", onPress: leave },
+      ],
+      { cancelable: true },
     );
-  }
+  });
 
   const renderEleve = ({ item, index }: { item: Eleve; index: number }) => {
+    const filled = item.note !== undefined && item.note !== "";
     return (
-      <View style={styles.studentRow}>
-        {/* Numéro */}
-        <View style={styles.numberContainer}>
-          <Text style={styles.number}>{index + 1}</Text>
-        </View>
-
-        {/* Nom / prénom */}
-        <View style={styles.studentInfo}>
-          <Text style={styles.studentName} numberOfLines={1}>
+      <View style={[styles.row, filled && styles.rowFilled]}>
+        <Avatar name={`${item.prenom} ${item.nom}`} size={40} />
+        <View style={{ flex: 1 }}>
+          <AppText variant="subtitle" numberOfLines={1}>
             {item.nom}
-          </Text>
-
-          <Text style={styles.studentFirstName} numberOfLines={1}>
+          </AppText>
+          <AppText variant="caption" numberOfLines={1}>
             {item.prenom}
-          </Text>
+          </AppText>
         </View>
-
-        {/* Note */}
-        <View style={styles.noteContainer}>
+        <View style={[styles.noteBox, filled && styles.noteBoxFilled]}>
           <TextInput
+            ref={(r) => {
+              inputs.current[item.id] = r;
+            }}
             value={item.note ?? ""}
-            onChangeText={(value) => handleNoteChange(item.id, value)}
+            onChangeText={(v) => handleNoteChange(item.id, v)}
             keyboardType="decimal-pad"
+            returnKeyType={index < elevesFilter.length - 1 ? "next" : "done"}
+            onSubmitEditing={() => focusNext(index)}
+            submitBehavior={index < elevesFilter.length - 1 ? "submit" : "blurAndSubmit"}
             placeholder="—"
             placeholderTextColor={COLORS.textMuted}
             style={styles.noteInput}
             maxLength={5}
+            selectTextOnFocus
+            accessibilityLabel={`Note de ${item.prenom} ${item.nom}`}
           />
-
-          <Text style={styles.noteMax}>/{noteForm.noteSur}</Text>
+          <AppText variant="caption">/{noteForm.noteSur}</AppText>
         </View>
       </View>
     );
   };
-  const elevesFilter = eleves.filter(
-    (eleve) =>
-      eleve.nom.toLowerCase().includes(searchValue.toLowerCase()) ||
-      eleve.prenom.toLowerCase().includes(searchValue.toLowerCase()),
-  );
-  const nombreNotes = eleves.filter(
-    (eleve) => eleve.note !== undefined && eleve.note !== "",
-  ).length;
+
+  const title = `${noteForm.type === "composition" ? "Composition" : "Contrôle"} · ${noteForm.matiere}`;
 
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      {/* Header */}
-      <ThemeHarder
-        title={`Contrôle de ${noteForm.matiere}`}
-        onBackPress={handleBack}
-      />
-      <View style={{ marginBottom: 15 }}></View>
-      <ThemedSearchBar value={searchValue} onChangeText={setSearchValue} />
-      {/* Progression */}
-      <View style={styles.progressCard}>
-        <View style={styles.progressHeader}>
-          <Text style={styles.progressTitle}>Notes saisies</Text>
-
-          <Text style={styles.progressCount}>
-            {nombreNotes}/{eleves.length}
-          </Text>
+      <AppHeader
+        title={title}
+        subtitle={`Étape 2 sur 2 · notes sur ${noteForm.noteSur}`}
+        onBack={() => navigation.goBack()}
+      >
+        <View style={styles.progressCard}>
+          <View style={styles.progressRow}>
+            <AppText weight="700" color={COLORS.white}>
+              {saisies.length}/{eleves.length} notes saisies
+            </AppText>
+            {moyenne !== null && (
+              <AppText weight="700" color={COLORS.white}>
+                Moyenne {moyenne.toFixed(2)}
+              </AppText>
+            )}
+          </View>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressBar, { width: `${progress * 100}%` }]} />
+          </View>
         </View>
-
-        <View style={styles.progressBackground}>
-          <View
-            style={[
-              styles.progressBar,
-              {
-                width: `${
-                  eleves.length > 0 ? (nombreNotes / eleves.length) * 100 : 0
-                }%`,
-              },
-            ]}
+        <View style={{ marginTop: SIZES.spaceMD }}>
+          <SearchBar
+            value={searchValue}
+            onChangeText={setSearchValue}
+            placeholder="Rechercher un élève"
           />
         </View>
-      </View>
+      </AppHeader>
 
-      {/* En-tête tableau */}
-      <View style={styles.tableHeader}>
-        <Text style={styles.numberHeader}>#</Text>
-
-        <Text style={styles.studentHeader}>ÉLÈVE</Text>
-
-        <Text style={styles.noteHeader}>NOTE</Text>
-      </View>
-
-      {/* Liste élèves */}
-      <FlatList
-        data={elevesFilter}
-        keyExtractor={(item) => item.id.toString()}
-        renderItem={renderEleve}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.listContent}
-        ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator size="large" color={COLORS.primary} />
-          ) : (
-            <ThemeEmptyData
-              icon="person"
-              titre="Aucun élève trouvé"
-              message="Aucun élève ne correspond à votre recherche."
-            />
-          )
-        }
-      />
-
-      {/* Bouton enregistrer */}
-      <View style={styles.bottomContainer}>
-        <Pressable
-          onPress={handleSave}
-          style={({ pressed }) => [
-            styles.saveButton,
-            pressed && styles.saveButtonPressed,
-          ]}
-        >
-          <Save size={SIZES.iconMD} color={COLORS.white} />
-
-          <Text style={styles.saveButtonText}>Enregistrer les notes</Text>
-        </Pressable>
-      </View>
-      {loader && (
-        <View style={styles.overlay}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-        </View>
+      {isError ? (
+        <ErrorState
+          isNetworkError={isNetworkError(error)}
+          message={getErrorMessage(error)}
+          onRetry={() => refetch()}
+        />
+      ) : (
+        <FlatList
+          data={elevesFilter}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderEleve}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            isLoading ? (
+              <LoadingState label="Chargement des élèves..." />
+            ) : searchValue ? (
+              <EmptyState
+                icon={Search}
+                title="Aucun élève trouvé"
+                message="Essayez un autre nom."
+              />
+            ) : (
+              <EmptyState icon={Users} title="Aucun élève dans cette classe" />
+            )
+          }
+        />
       )}
+
+      <View style={[styles.footer, { paddingBottom: insets.bottom + SIZES.spaceMD }]}>
+        <Button
+          title={`Enregistrer ${saisies.length > 0 ? `(${saisies.length})` : "les notes"}`}
+          icon={Save}
+          onPress={handleSave}
+          loading={loader}
+          disabled={eleves.length === 0}
+        />
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-
-  header: {
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: SIZES.spaceLG,
-    paddingVertical: SIZES.spaceLG,
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-
-  headerIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: SIZES.radiusMD,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: SIZES.spaceMD,
-  },
-
-  headerContent: {
-    flex: 1,
-  },
-
-  title: {
-    fontSize: SIZES.textXL,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-
-  subtitle: {
-    marginTop: SIZES.spaceXS,
-    fontSize: SIZES.textSM,
-    color: COLORS.textSecondary,
-  },
-
-  evaluationCard: {
-    margin: SIZES.spaceLG,
-    marginBottom: SIZES.spaceSM,
-    backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radiusLG,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SIZES.spaceMD,
-    flexDirection: "row",
-    alignItems: "center",
-    ...SHADOWS.small,
-  },
-
-  evaluationInfo: {
-    flex: 1,
-  },
-
-  evaluationLabel: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textMuted,
-    marginBottom: SIZES.spaceXS,
-  },
-
-  evaluationTitle: {
-    fontSize: SIZES.textMD,
-    fontWeight: 600,
-    color: COLORS.text,
-  },
-
-  noteBadge: {
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: SIZES.radiusMD,
-    paddingHorizontal: SIZES.spaceMD,
-    paddingVertical: SIZES.spaceSM,
-  },
-
-  noteBadgeText: {
-    fontSize: SIZES.textSM,
-    fontWeight: 600,
-    color: COLORS.primary,
-  },
-
+  container: { flex: 1, backgroundColor: COLORS.background },
   progressCard: {
-    marginHorizontal: SIZES.spaceLG,
-    marginBottom: SIZES.spaceMD,
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusLG,
+    backgroundColor: "rgba(255,255,255,0.14)",
   },
-
-  progressHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: SIZES.spaceSM,
-  },
-
-  progressTitle: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-
-  progressCount: {
-    fontSize: SIZES.textXS,
-    fontWeight: 600,
-    color: COLORS.primary,
-  },
-
-  progressBackground: {
-    height: 6,
-    backgroundColor: COLORS.border,
-    borderRadius: SIZES.radiusFull,
+  progressRow: { flexDirection: "row", justifyContent: "space-between" },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "rgba(255,255,255,0.25)",
+    marginTop: SIZES.spaceSM,
     overflow: "hidden",
   },
-
-  progressBar: {
-    height: "100%",
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusFull,
-  },
-
-  tableHeader: {
-    height: 36,
-    paddingHorizontal: SIZES.spaceLG,
+  progressBar: { height: "100%", borderRadius: 4, backgroundColor: COLORS.white },
+  list: { padding: SIZES.spaceLG, gap: SIZES.spaceSM, paddingBottom: 120 },
+  row: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: COLORS.background,
-  },
-
-  numberHeader: {
-    width: 32,
-    fontSize: SIZES.textXS,
-    fontWeight: 600,
-    color: COLORS.textMuted,
-  },
-
-  studentHeader: {
-    flex: 1,
-    fontSize: SIZES.textXS,
-    fontWeight: 600,
-    color: COLORS.textMuted,
-  },
-
-  noteHeader: {
-    width: 90,
-    textAlign: "center",
-    fontSize: SIZES.textXS,
-    fontWeight: 600,
-    color: COLORS.textMuted,
-  },
-
-  listContent: {
-    paddingHorizontal: SIZES.spaceLG,
-    paddingBottom: 110,
-  },
-
-  studentRow: {
-    minHeight: 68,
+    gap: SIZES.spaceMD,
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusLG,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  rowFilled: { borderColor: COLORS.successLight },
+  noteBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingHorizontal: SIZES.spaceSM,
+    height: 48,
     borderRadius: SIZES.radiusMD,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.border,
-    marginBottom: SIZES.spaceSM,
-    paddingHorizontal: SIZES.spaceSM,
-    flexDirection: "row",
-    alignItems: "center",
+    backgroundColor: COLORS.surfaceMuted,
   },
-
-  numberContainer: {
-    width: 32,
-    alignItems: "center",
-  },
-
-  number: {
-    fontSize: SIZES.textXS,
-    color: COLORS.textMuted,
-    fontWeight: 600,
-  },
-
-  studentInfo: {
-    flex: 1,
-    paddingHorizontal: SIZES.spaceSM,
-  },
-
-  studentName: {
-    fontSize: SIZES.textSM,
-    fontWeight: 500,
-    color: COLORS.text,
-  },
-
-  studentFirstName: {
-    marginTop: 2,
-    fontSize: SIZES.textXS,
-    color: COLORS.textSecondary,
-  },
-
-  noteContainer: {
-    width: 90,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
+  noteBoxFilled: { borderColor: COLORS.success, backgroundColor: COLORS.successLight },
   noteInput: {
-    width: 54,
-    height: 42,
-    backgroundColor: COLORS.background,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radiusSM,
+    width: 52,
     textAlign: "center",
-    fontSize: SIZES.textMD,
-    fontWeight: 500,
+    fontSize: 18,
+    fontWeight: "800",
     color: COLORS.text,
+    paddingVertical: 0,
   },
-
-  noteMax: {
-    marginLeft: SIZES.spaceXS,
-    fontSize: SIZES.textXS,
-    color: COLORS.textMuted,
-  },
-
-  bottomContainer: {
+  footer: {
     position: "absolute",
-    bottom: 0,
     left: 0,
     right: 0,
+    bottom: 0,
+    paddingHorizontal: SIZES.spaceLG,
+    paddingTop: SIZES.spaceMD,
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    padding: SIZES.spaceMD,
-    paddingBottom: SIZES.spaceLG,
-  },
-
-  saveButton: {
-    height: SIZES.buttonHeight,
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusMD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: SIZES.spaceSM,
-    ...SHADOWS.small,
-  },
-
-  saveButtonPressed: {
-    backgroundColor: COLORS.primaryDark,
-  },
-
-  saveButtonText: {
-    fontSize: SIZES.textMD,
-    fontWeight: 500,
-    color: COLORS.white,
-  },
-  overlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    width: "100%",
-    height: "100%",
-    zIndex: 10000,
-    backgroundColor: "#33333386",
-    justifyContent: "center",
-    alignItems: "center",
+    ...SHADOWS.medium,
   },
 });
