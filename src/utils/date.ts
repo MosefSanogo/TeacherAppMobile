@@ -52,3 +52,26 @@ export const formatLong = (value?: string | null): string => {
 
 // "Bonjour" / "Bonsoir" selon l'heure
 export const greeting = () => (new Date().getHours() < 18 ? "Bonjour" : "Bonsoir");
+
+// Dates "jour" saisies par l'école dans différents formats :
+// "2026-11-20", "20/11/2026", "20-11-2026" -> "20 nov. 2026"
+export const formatJour = (value?: string | null): string => {
+  if (!value) return "";
+  const v = String(value).trim();
+  let d: Date | null = null;
+
+  const fr = v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if (fr) {
+    d = new Date(Number(fr[3]), Number(fr[2]) - 1, Number(fr[1]));
+  } else {
+    const iso = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    d = iso ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) : parseDate(v);
+  }
+
+  if (!d || isNaN(d.getTime())) return v;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+};
+
+// Montant en FCFA : 15000 -> "15 000 FCFA"
+export const formatMontant = (montant: number) =>
+  `${new Intl.NumberFormat("fr-FR").format(Number(montant) || 0)} FCFA`;

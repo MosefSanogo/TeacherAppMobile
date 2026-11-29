@@ -1,4 +1,4 @@
-import { Clock, MapPin } from "lucide-react-native";
+import { Clock, LucideIcon, MapPin } from "lucide-react-native";
 import { StyleSheet, View } from "react-native";
 
 import { COLORS, SIZES } from "@/constants/theme";
@@ -14,6 +14,7 @@ type Props = {
   heureFin: string;
   salle?: string;
   isToday?: boolean; // affiche "En cours" / "À venir" / "Terminé"
+  metaIcon?: LucideIcon; // icône devant "classe" (ex : enseignant pour un élève)
 };
 
 const short = (h?: string) => (h ?? "").slice(0, 5);
@@ -41,6 +42,7 @@ export default function CourseCard({
   heureFin,
   salle,
   isToday,
+  metaIcon: MetaIcon = MapPin,
 }: Props) {
   const color = colorFor(matiere);
   const status = isToday ? statusOf(heureDebut, heureFin) : null;
@@ -58,7 +60,7 @@ export default function CourseCard({
           {matiere}
         </AppText>
         <View style={styles.meta}>
-          <MapPin size={13} color={COLORS.textSecondary} />
+          <MetaIcon size={13} color={COLORS.textSecondary} />
           <AppText variant="caption" numberOfLines={1}>
             {classe}
             {salle ? ` · Salle ${salle}` : ""}

@@ -1,5 +1,7 @@
+import { Profil, PROFIL_KEY, profilOfRole } from "@/constants/profil";
 import { setUnauthorizedHandler } from "@/services/api";
 import { unregisterPushNotifications } from "@/services/push";
+import { setSessionProfil } from "@/services/session";
 import { getToken, removeToken, setToken } from "@/services/token-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +20,7 @@ export interface User {
   id?: string;
   name?: string;
   email?: string;
+  role?: string; // "Enseignant" | "Parent"
   [key: string]: any; // Permet d'ajouter d'autres propriétés dynamiques si besoin
 }
 
@@ -26,6 +29,13 @@ interface AuthContextType {
   userInfo: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  // Espace choisi sur ce téléphone (null = pas encore choisi)
+  profil: Profil | null;
+  setProfil: (profil: Profil) => Promise<void>;
+  // Espace du compte connecté (null = pas connecté)
+  espace: Profil | null;
+  isParent: boolean;
+  isEleve: boolean;
   login: (token: string, userData: User) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -37,6 +47,9 @@ interface JwtPayload {
   exp: number; // Date d'expiration en secondes (Unix timestamp)
 }
 
+const isProfil = (value: unknown): value is Profil =>
+  value === "enseignant" || value === "parent" || value === "eleve";
+
 // 2. Création du contexte avec un typage fort (undefined par défaut)
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -44,22 +57,33 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [userToken, setUserToken] = useState<string | null>(null);
   const [userInfo, setUserInfo] = useState<User | null>(null);
+  const [profil, setProfilState] = useState<Profil | null>(null);
   const queryClient = useQueryClient();
+
+  const setProfil = useCallback(async (value: Profil) => {
+    setProfilState(value);
+    await AsyncStorage.setItem(PROFIL_KEY, value).catch(() => {});
+  }, []);
 
   // Connexion : on enregistre d'abord le token (SecureStore), car
   // l'intercepteur axios le relit à chaque requête.
   const login = async (token: string, userData: User): Promise<void> => {
     await setToken(token);
     await AsyncStorage.setItem("userInfo", JSON.stringify(userData));
+    // l'espace suit le compte réellement connecté
+    await setProfil(profilOfRole(userData.role));
+    setSessionProfil(profilOfRole(userData.role));
     queryClient.clear();
     setUserInfo(userData);
     setUserToken(token);
   };
 
-  // Déconnexion (vide aussi le cache pour ne pas mélanger deux comptes)
+  // Déconnexion (vide aussi le cache pour ne pas mélanger deux comptes).
+  // L'espace choisi est conservé : on revient sur la bonne page de connexion.
   const clearSession = useCallback(async () => {
     setUserToken(null);
     setUserInfo(null);
+    setSessionProfil(null);
     queryClient.clear();
     await removeToken().catch(() => {});
     await AsyncStorage.removeItem("userInfo").catch(() => {});
@@ -76,6 +100,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   useEffect(() => {
     const restore = async () => {
       try {
+        const savedProfil = await AsyncStorage.getItem(PROFIL_KEY);
+        if (isProfil(savedProfil)) setProfilState(savedProfil);
+
         const token = await getToken();
         const data = await AsyncStorage.getItem("userInfo");
 
@@ -84,8 +111,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           if (decoded.exp < Date.now() / 1000) {
             await clearSession(); // token expiré
           } else {
+            const user: User = JSON.parse(data);
+            setSessionProfil(profilOfRole(user.role));
             setUserToken(token);
-            setUserInfo(JSON.parse(data));
+            setUserInfo(user);
           }
         }
       } catch (e) {
@@ -115,6 +144,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         userToken,
         userInfo,
         isAuthenticated: !!userToken,
+        profil,
+        setProfil,
+        espace: userInfo ? profilOfRole(userInfo.role) : null,
+        isParent: !!userInfo && profilOfRole(userInfo.role) === "parent",
+        isEleve: !!userInfo && profilOfRole(userInfo.role) === "eleve",
       }}
     >
       {children}

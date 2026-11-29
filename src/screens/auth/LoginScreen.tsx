@@ -7,7 +7,6 @@ import {
   CalendarDays,
   Eye,
   EyeOff,
-  GraduationCap,
   Lock,
   LogIn,
   School,
@@ -25,6 +24,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, Button, TextField } from "@/components/ui";
+import { Profil, PROFIL_LIST, PROFILS } from "@/constants/profil";
 import { COLORS, GRADIENT, SHADOWS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import authService from "@/services/auth.service";
@@ -61,7 +61,10 @@ type Errors = {
 };
 
 const LoginScreen = () => {
-  const { login } = useAuth();
+  const { login, profil: savedProfil, setProfil } = useAuth();
+  const profil: Profil = savedProfil ?? "enseignant";
+  const espace = PROFILS[profil];
+  const HeroIcon = espace.icon;
   const insets = useSafeAreaInsets();
   const [ecole, setEcole] = useState("");
   const [anneeScolaire, setAnneeScolaire] = useState(anneeParDefaut);
@@ -87,6 +90,7 @@ const LoginScreen = () => {
         ecole: ecole.trim(),
         username: username.trim(),
         password,
+        profil,
       }),
     onSuccess: async (data: any) => {
       await AsyncStorage.multiSet([
@@ -136,13 +140,13 @@ const LoginScreen = () => {
         style={[styles.hero, { paddingTop: insets.top + SIZES.space2XL }]}
       >
         <View style={styles.logo}>
-          <GraduationCap size={38} color={COLORS.primary} />
+          <HeroIcon size={38} color={espace.color} />
         </View>
         <AppText variant="heading" color={COLORS.white} center>
-          EduQ Enseignant
+          {espace.titre}
         </AppText>
         <AppText color="rgba(255,255,255,0.85)" center style={{ marginTop: 6 }}>
-          Vos classes, notes et présences au même endroit.
+          {espace.description}
         </AppText>
       </LinearGradient>
 
@@ -161,8 +165,45 @@ const LoginScreen = () => {
           <View style={styles.card}>
             <AppText variant="title">Connexion</AppText>
             <AppText variant="caption" style={{ marginBottom: SIZES.spaceLG }}>
-              Connectez-vous à votre espace professeur.
+              Connectez-vous à votre espace {espace.label.toLowerCase()}.
             </AppText>
+
+            <AppText variant="label" style={{ marginBottom: SIZES.spaceSM }}>
+              Je suis
+            </AppText>
+            <View style={styles.segment} accessibilityRole="radiogroup">
+              {PROFIL_LIST.map((value) => {
+                const p = PROFILS[value];
+                const Icon = p.icon;
+                const selected = value === profil;
+                return (
+                  <Pressable
+                    key={value}
+                    onPress={() => {
+                      setServerError("");
+                      setProfil(value);
+                    }}
+                    style={[styles.segmentItem, selected && styles.segmentSelected]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={p.label}
+                  >
+                    <Icon
+                      size={16}
+                      color={selected ? COLORS.white : COLORS.textSecondary}
+                    />
+                    <AppText
+                      weight="700"
+                      style={{ fontSize: 13 }}
+                      numberOfLines={1}
+                      color={selected ? COLORS.white : COLORS.textSecondary}
+                    >
+                      {p.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
 
             {serverError !== "" && (
               <View style={styles.errorBanner} accessibilityLiveRegion="polite">
@@ -305,6 +346,27 @@ const styles = StyleSheet.create({
     ...SHADOWS.medium,
   },
   row: { flexDirection: "row", gap: SIZES.spaceMD },
+  segment: {
+    flexDirection: "row",
+    gap: 6,
+    padding: 4,
+    borderRadius: SIZES.radiusMD,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SIZES.spaceLG,
+  },
+  segmentItem: {
+    flex: 1,
+    height: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 4,
+    borderRadius: SIZES.radiusSM,
+  },
+  segmentSelected: { backgroundColor: COLORS.primary },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",

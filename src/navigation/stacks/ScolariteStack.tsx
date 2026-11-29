@@ -47,5 +47,28 @@ export type ScolariteStackParamList = {
 export type ScolariteStackNavigationProp =
   NativeStackNavigationProp<ScolariteStackParamList>;
 
+// Routes du portail parent (en plus de MainTabs, Messages, MessageDetail
+// et Notifications, partagées avec l'espace enseignant)
+export type ParentStackParamList = {
+  EnfantDossier: { idE: number }; // aussi "Mon dossier" de l'élève
+};
+
+// Routes du portail élève
+export type EleveStackParamList = {
+  EleveEnseignants: undefined;
+};
+
+// Écrans avant connexion
+export type AuthStackParamList = {
+  Welcome: undefined;
+  login: undefined;
+};
+
 // Toutes les routes de l'application (pile racine)
-export type RootStackParamList = ScolariteStackParamList;
+// MainTabs : onglets enseignant (Home, Planning, Scolarite, Demandes, Profile)
+//            ou parent (Home, Notes, Paiements, Profile)
+//            ou élève (Home, Notes, Planning, Paiements, Profile)
+export type RootStackParamList = ScolariteStackParamList &
+  ParentStackParamList &
+  EleveStackParamList &
+  AuthStackParamList;
