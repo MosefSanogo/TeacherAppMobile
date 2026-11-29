@@ -1,12 +1,13 @@
+// Couleurs des matières et des initiales (pas de bleu)
 const PALETTE = [
-  "#2563EB",
-  "#16A34A",
-  "#EA580C",
-  "#9333EA",
-  "#DB2777",
-  "#0891B2",
-  "#CA8A04",
-  "#DC2626",
+  "#047857", // émeraude
+  "#C2410C", // orange
+  "#7C3AED", // violet
+  "#BE185D", // framboise
+  "#A16207", // ocre
+  "#0F766E", // sarcelle
+  "#B91C1C", // rouge
+  "#4D7C0F", // olive
 ];
 
 // Couleur stable pour un libellé (ex : une matière garde toujours la même couleur)

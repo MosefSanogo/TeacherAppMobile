@@ -6,6 +6,7 @@ export { Card } from "./Card";
 export { Chips, type ChipOption } from "./Chips";
 export { HeaderActions } from "./HeaderActions";
 export { IconBox } from "./IconBox";
+export { PressableScale } from "./PressableScale";
 export { SearchBar } from "./SearchBar";
 export { SectionHeader } from "./SectionHeader";
 export { SelectField, type SelectOption } from "./SelectField";

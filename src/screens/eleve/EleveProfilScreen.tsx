@@ -207,8 +207,8 @@ const EleveProfilScreen = () => {
             </Card>
           ) : (
             <View style={{ gap: SIZES.spaceSM }}>
-              {(parents.data ?? []).map((p) => (
-                <Card key={p.id} style={styles.parent}>
+              {(parents.data ?? []).map((p, cardIndex) => (
+                <Card index={cardIndex} key={p.id} style={styles.parent}>
                   <Avatar name={`${p.prenom} ${p.nom}`} size={46} />
                   <View style={{ flex: 1 }}>
                     <AppText weight="700" numberOfLines={1}>

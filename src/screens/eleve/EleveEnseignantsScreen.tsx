@@ -70,8 +70,8 @@ export default function EleveEnseignantsScreen() {
               tintColor={COLORS.primary}
             />
           }
-          renderItem={({ item }) => (
-            <Card style={styles.card}>
+          renderItem={({ item, index }) => (
+            <Card index={index} style={styles.card}>
               <Avatar
                 name={`${item.prenom} ${item.nom}`}
                 image={item.img}

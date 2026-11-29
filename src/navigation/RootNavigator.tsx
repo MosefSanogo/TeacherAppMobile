@@ -1,6 +1,7 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { LoadingState } from "@/components/ui";
+import { COLORS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { EnfantProvider } from "@/context/EnfantContext";
 import LoginScreen from "@/screens/auth/LoginScreen";
@@ -46,7 +47,12 @@ export default function RootStackNavigator() {
   return (
     <EnfantProvider>
       <Stack.Navigator
-        screenOptions={{ headerShown: false, animation: "slide_from_right" }}
+        screenOptions={{
+          headerShown: false,
+          // transition fluide (style iOS, aussi sur Android)
+          animation: "ios_from_right",
+          contentStyle: { backgroundColor: COLORS.background },
+        }}
       >
         {userToken === null ? (
           profil === null ? (

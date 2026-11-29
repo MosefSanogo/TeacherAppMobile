@@ -1,12 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { ChevronRight, School } from "lucide-react-native";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText, IconBox } from "@/components/ui";
+import { AppText, IconBox, PressableScale } from "@/components/ui";
 import { PROFIL_LIST, PROFILS } from "@/constants/profil";
-import { COLORS, GRADIENT, SHADOWS, SIZES } from "@/constants/theme";
+import { COLORS, GRADIENT, HEADER_GLOW, SHADOWS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 
 // Première ouverture : l'utilisateur choisit son espace.
@@ -24,13 +25,15 @@ export default function WelcomeScreen() {
         end={{ x: 1, y: 1 }}
         style={[styles.hero, { paddingTop: insets.top + SIZES.spaceXL }]}
       >
+        <View pointerEvents="none" style={[styles.glow, styles.glowPrimary]} />
+        <View pointerEvents="none" style={[styles.glow, styles.glowSecondary]} />
         <View style={styles.logo}>
           <School size={38} color={COLORS.primary} />
         </View>
         <AppText variant="heading" color={COLORS.white} center>
           Bienvenue sur EduQ
         </AppText>
-        <AppText color="rgba(255,255,255,0.85)" center style={{ marginTop: 6 }}>
+        <AppText color="rgba(255,255,255,0.7)" center style={{ marginTop: 6 }}>
           Choisissez votre espace pour commencer.
         </AppText>
       </LinearGradient>
@@ -45,16 +48,17 @@ export default function WelcomeScreen() {
         <AppText variant="label" style={styles.question}>
           Qui êtes-vous ?
         </AppText>
-        {PROFIL_LIST.map((value) => {
+        {PROFIL_LIST.map((value, index) => {
           const p = PROFILS[value];
           return (
-            <Pressable
+            <PressableScale
               key={value}
+              entering={FadeInDown.delay(120 + index * 90)
+                .duration(420)
+                .springify()
+                .damping(18)}
               onPress={() => setProfil(value)}
-              style={({ pressed }) => [
-                styles.choice,
-                pressed && styles.pressed,
-              ]}
+              style={styles.choice}
               accessibilityRole="button"
               accessibilityLabel={`Je suis ${p.label.toLowerCase()}`}
             >
@@ -68,7 +72,7 @@ export default function WelcomeScreen() {
                 </AppText>
               </View>
               <ChevronRight size={22} color={COLORS.textMuted} />
-            </Pressable>
+            </PressableScale>
           );
         })}
 
@@ -82,8 +86,24 @@ export default function WelcomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
+  glow: { position: "absolute", borderRadius: 999 },
+  glowPrimary: {
+    width: 300,
+    height: 300,
+    top: -150,
+    right: -90,
+    backgroundColor: HEADER_GLOW.primary,
+  },
+  glowSecondary: {
+    width: 240,
+    height: 240,
+    bottom: -150,
+    left: -80,
+    backgroundColor: HEADER_GLOW.secondary,
+  },
   hero: {
     alignItems: "center",
+    overflow: "hidden",
     paddingHorizontal: SIZES.spaceXL,
     paddingBottom: SIZES.spaceXL,
     borderBottomLeftRadius: 32,
@@ -118,5 +138,4 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     ...SHADOWS.medium,
   },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
 });

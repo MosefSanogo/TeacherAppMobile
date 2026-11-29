@@ -34,10 +34,10 @@ export function AppText({
 }
 
 const styles = StyleSheet.create({
-  heading: { fontSize: 26, fontWeight: "800", color: COLORS.text },
-  title: { fontSize: 18, fontWeight: "700", color: COLORS.text },
-  subtitle: { fontSize: 16, fontWeight: "600", color: COLORS.text },
-  body: { fontSize: 15, color: COLORS.text, lineHeight: 21 },
-  label: { fontSize: 13, fontWeight: "600", color: COLORS.textSecondary },
-  caption: { fontSize: 12, color: COLORS.textSecondary },
+  heading: { fontSize: 28, fontWeight: "800", color: COLORS.text, letterSpacing: -0.6 },
+  title: { fontSize: 18, fontWeight: "700", color: COLORS.text, letterSpacing: -0.2 },
+  subtitle: { fontSize: 16, fontWeight: "600", color: COLORS.text, letterSpacing: -0.1 },
+  body: { fontSize: 15, color: COLORS.text, lineHeight: 22 },
+  label: { fontSize: 13, fontWeight: "600", color: COLORS.textSecondary, letterSpacing: 0.1 },
+  caption: { fontSize: 12.5, color: COLORS.textSecondary, lineHeight: 17 },
 });

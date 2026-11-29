@@ -126,16 +126,28 @@ const TabsNavigator = ({ tabs }: { tabs: TabConfig }) => {
         headerShown: false,
         lazy: true,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: COLORS.primary,
+        // glissement léger entre onglets
+        animation: "shift",
+        tabBarActiveTintColor: COLORS.ink,
         tabBarInactiveTintColor: COLORS.textMuted,
         tabBarStyle: {
           backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
-          height: 64 + insets.bottom,
-          paddingTop: 8,
-          paddingBottom: insets.bottom + 6,
+          borderTopWidth: 0,
+          borderTopLeftRadius: 26,
+          borderTopRightRadius: 26,
+          height: 68 + insets.bottom,
+          paddingTop: 10,
+          paddingBottom: insets.bottom + 8,
+          position: "absolute",
+          shadowColor: COLORS.ink,
+          shadowOffset: { width: 0, height: -6 },
+          shadowOpacity: 0.06,
+          shadowRadius: 18,
+          elevation: 16,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "700", marginTop: 2 },
+        // la barre est posée sur l'écran : on garde le fond derrière ses coins arrondis
+        sceneStyle: { backgroundColor: COLORS.background, paddingBottom: 60 + insets.bottom },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "700", marginTop: 3 },
       }}
     >
       {tabs.map(({ name, label, icon: Icon, component }) => (
@@ -148,7 +160,11 @@ const TabsNavigator = ({ tabs }: { tabs: TabConfig }) => {
             tabBarAccessibilityLabel: label,
             tabBarIcon: ({ focused, color }) => (
               <View style={[styles.icon, focused && styles.iconActive]}>
-                <Icon size={22} color={color} strokeWidth={focused ? 2.4 : 2} />
+                <Icon
+                  size={21}
+                  color={focused ? COLORS.white : color}
+                  strokeWidth={focused ? 2.3 : 2}
+                />
               </View>
             ),
           }}
@@ -166,11 +182,11 @@ export default MainTabNavigator;
 
 const styles = StyleSheet.create({
   icon: {
-    width: 52,
-    height: 30,
-    borderRadius: 15,
+    width: 54,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  iconActive: { backgroundColor: COLORS.primaryLight },
+  iconActive: { backgroundColor: COLORS.ink },
 });

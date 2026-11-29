@@ -155,8 +155,8 @@ const ResultatScreen = () => {
               )}
             </Card>
           }
-          renderItem={({ item }) => (
-            <Card
+          renderItem={({ item, index }) => (
+            <Card index={index}
               onPress={() => openEleve(item)}
               style={styles.row}
               accessibilityLabel={`Résultats de ${item.prenom} ${item.nom}`}

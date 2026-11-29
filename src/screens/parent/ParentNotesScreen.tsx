@@ -254,7 +254,7 @@ const ParentNotesScreen = () => {
           <AppText
             weight="800"
             style={{ fontSize: 11 }}
-            color={selected ? COLORS.primary : COLORS.textSecondary}
+            color={selected ? COLORS.ink : COLORS.textSecondary}
           >
             {count}
           </AppText>
@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: SIZES.radiusSM,
   },
-  segmentSelected: { backgroundColor: COLORS.primary },
+  segmentSelected: { backgroundColor: COLORS.ink },
   segmentCount: {
     minWidth: 22,
     height: 20,

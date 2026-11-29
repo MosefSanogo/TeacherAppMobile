@@ -113,8 +113,8 @@ const ScolariteScreen = () => {
         <View style={styles.body}>
           <SectionHeader title="Que voulez-vous faire ?" />
           <View style={{ gap: SIZES.spaceMD }}>
-            {MODULES.map((m) => (
-              <Card
+            {MODULES.map((m, cardIndex) => (
+              <Card index={cardIndex}
                 key={m.route}
                 onPress={() => navigation.navigate(m.route)}
                 style={styles.module}

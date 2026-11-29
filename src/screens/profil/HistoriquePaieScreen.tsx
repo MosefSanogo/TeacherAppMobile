@@ -161,8 +161,8 @@ const HistoriquePaieScreen = () => {
               tintColor={COLORS.primary}
             />
           }
-          renderItem={({ item }) => (
-            <Card style={styles.card}>
+          renderItem={({ item, index }) => (
+            <Card index={index} style={styles.card}>
               <IconBox icon={Wallet} color={COLORS.success} size={46} />
               <View style={{ flex: 1, gap: 4 }}>
                 <View style={styles.cardTop}>

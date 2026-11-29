@@ -1,16 +1,11 @@
 import { LucideIcon } from "lucide-react-native";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleProp,
-  StyleSheet,
-  ViewStyle,
-} from "react-native";
+import { ActivityIndicator, StyleProp, StyleSheet, ViewStyle } from "react-native";
 
 import { COLORS, SHADOWS, SIZES } from "@/constants/theme";
 import { AppText } from "./AppText";
+import { PressableScale } from "./PressableScale";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "dark";
 
 type Props = {
   title: string;
@@ -25,12 +20,13 @@ type Props = {
 
 const PALETTE: Record<Variant, { bg: string; fg: string; border: string }> = {
   primary: { bg: COLORS.primary, fg: COLORS.white, border: COLORS.primary },
+  dark: { bg: COLORS.ink, fg: COLORS.white, border: COLORS.ink },
   secondary: {
     bg: COLORS.primarySoft,
-    fg: COLORS.primary,
+    fg: COLORS.primaryDark,
     border: COLORS.primaryLight,
   },
-  ghost: { bg: "transparent", fg: COLORS.primary, border: "transparent" },
+  ghost: { bg: "transparent", fg: COLORS.text, border: "transparent" },
   danger: { bg: COLORS.dangerLight, fg: COLORS.danger, border: COLORS.dangerLight },
 };
 
@@ -48,20 +44,17 @@ export function Button({
   const isDisabled = disabled || loading;
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
-      style={({ pressed }) => [
+      scaleTo={0.97}
+      style={[
         styles.button,
         compact && styles.compact,
-        {
-          backgroundColor: colors.bg,
-          borderColor: colors.border,
-        },
-        variant === "primary" && SHADOWS.small,
-        pressed && styles.pressed,
+        { backgroundColor: colors.bg, borderColor: colors.border },
+        (variant === "primary" || variant === "dark") && SHADOWS.small,
         isDisabled && styles.disabled,
         style,
       ]}
@@ -71,13 +64,10 @@ export function Button({
       ) : (
         Icon && <Icon size={compact ? 18 : 20} color={colors.fg} />
       )}
-      <AppText
-        style={[styles.text, compact && styles.compactText]}
-        color={colors.fg}
-      >
+      <AppText style={[styles.text, compact && styles.compactText]} color={colors.fg}>
         {title}
       </AppText>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -92,9 +82,8 @@ const styles = StyleSheet.create({
     gap: SIZES.spaceSM,
     paddingHorizontal: SIZES.spaceLG,
   },
-  compact: { height: 40, paddingHorizontal: SIZES.spaceMD },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
+  compact: { height: 42, paddingHorizontal: SIZES.spaceMD },
   disabled: { opacity: 0.5 },
-  text: { fontSize: 16, fontWeight: "700" },
+  text: { fontSize: 16, fontWeight: "700", letterSpacing: 0.1 },
   compactText: { fontSize: 14 },
 });

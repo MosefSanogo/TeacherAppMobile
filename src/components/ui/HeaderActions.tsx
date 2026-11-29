@@ -1,10 +1,11 @@
 import { useNavigation } from "@react-navigation/native";
 import { Bell, Mail } from "lucide-react-native";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { COLORS } from "@/constants/theme";
 import { useNotificationsSummary } from "@/hooks/use-notifications-summary";
 import { AppText } from "./AppText";
+import { PressableScale } from "./PressableScale";
 
 const CountBadge = ({ count }: { count: number }) =>
   count > 0 ? (
@@ -20,26 +21,28 @@ export function HeaderActions() {
 
   return (
     <>
-      <Pressable
+      <PressableScale
         onPress={() => navigation.navigate("Messages")}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        style={styles.button}
+        scaleTo={0.9}
         accessibilityRole="button"
         accessibilityLabel={`Messages, ${messages} non lu(s)`}
         hitSlop={6}
       >
         <Mail size={21} color={COLORS.white} />
         <CountBadge count={messages} />
-      </Pressable>
-      <Pressable
+      </PressableScale>
+      <PressableScale
         onPress={() => navigation.navigate("Notifications")}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        style={styles.button}
+        scaleTo={0.9}
         accessibilityRole="button"
         accessibilityLabel={`Notifications, ${notifications} non lue(s)`}
         hitSlop={6}
       >
         <Bell size={21} color={COLORS.white} />
         <CountBadge count={notifications} />
-      </Pressable>
+      </PressableScale>
     </>
   );
 }
@@ -49,7 +52,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -64,7 +69,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: COLORS.danger,
     borderWidth: 2,
-    borderColor: COLORS.primary,
+    borderColor: COLORS.ink,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -252,8 +252,8 @@ const StudentProfilScreen = () => {
             </Card>
           ) : (
             <View style={{ gap: SIZES.spaceSM }}>
-              {presences.map((presence) => (
-                <Card key={presence.id} style={styles.presenceRow}>
+              {presences.map((presence, cardIndex) => (
+                <Card index={cardIndex} key={presence.id} style={styles.presenceRow}>
                   <IconBox icon={CircleX} color={COLORS.danger} size={40} />
                   <View style={{ flex: 1 }}>
                     <AppText weight="700">Absent</AppText>

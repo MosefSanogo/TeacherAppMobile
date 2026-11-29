@@ -126,8 +126,8 @@ const ParentPaiementsScreen = () => {
           </Card>
         ) : (
           <View style={{ gap: SIZES.spaceMD }}>
-            {list.map((p) => (
-              <Card key={p.id} style={styles.card}>
+            {list.map((p, cardIndex) => (
+              <Card index={cardIndex} key={p.id} style={styles.card}>
                 <IconBox icon={Wallet} color={COLORS.success} size={46} />
                 <View style={{ flex: 1, gap: 4 }}>
                   <View style={styles.cardTop}>

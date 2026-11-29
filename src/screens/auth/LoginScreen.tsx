@@ -25,7 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, Button, TextField } from "@/components/ui";
 import { Profil, PROFIL_LIST, PROFILS } from "@/constants/profil";
-import { COLORS, GRADIENT, SHADOWS, SIZES } from "@/constants/theme";
+import { COLORS, GRADIENT, HEADER_GLOW, SHADOWS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import authService from "@/services/auth.service";
 import { handleApiError } from "@/utils/handleApiError";
@@ -141,6 +141,8 @@ const LoginScreen = () => {
         end={{ x: 1, y: 1 }}
         style={[styles.hero, { paddingTop: insets.top + SIZES.space2XL }]}
       >
+        <View pointerEvents="none" style={[styles.glow, styles.glowPrimary]} />
+        <View pointerEvents="none" style={[styles.glow, styles.glowSecondary]} />
         <View style={styles.logo}>
           <HeroIcon size={38} color={espace.color} />
         </View>
@@ -333,8 +335,24 @@ export default LoginScreen;
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
+  glow: { position: "absolute", borderRadius: 999 },
+  glowPrimary: {
+    width: 300,
+    height: 300,
+    top: -150,
+    right: -90,
+    backgroundColor: HEADER_GLOW.primary,
+  },
+  glowSecondary: {
+    width: 240,
+    height: 240,
+    bottom: -150,
+    left: -80,
+    backgroundColor: HEADER_GLOW.secondary,
+  },
   hero: {
     alignItems: "center",
+    overflow: "hidden",
     paddingHorizontal: SIZES.spaceXL,
     paddingBottom: 72,
     borderBottomLeftRadius: 32,
@@ -378,7 +396,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderRadius: SIZES.radiusSM,
   },
-  segmentSelected: { backgroundColor: COLORS.primary },
+  segmentSelected: { backgroundColor: COLORS.ink },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",

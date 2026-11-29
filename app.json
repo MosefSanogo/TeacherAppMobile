@@ -14,7 +14,7 @@
       "package": "com.mosef_758752955.teachermobile",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#F5F4F0",
         "foregroundImage": "./assets/images/icone.png"
       },
       "predictiveBackGestureEnabled": false
@@ -28,7 +28,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F4F7FF",
+          "backgroundColor": "#F5F4F0",
           "image": "./assets/images/icone.png",
           "imageWidth": 200,
           "resizeMode": "contain"
@@ -44,7 +44,7 @@
       [
         "expo-notifications",
         {
-          "color": "#2563EB",
+          "color": "#047857",
           "defaultChannel": "default"
         }
       ]

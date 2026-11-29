@@ -1,7 +1,8 @@
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { COLORS, SIZES } from "@/constants/theme";
 import { AppText } from "./AppText";
+import { PressableScale } from "./PressableScale";
 
 export type ChipOption<T extends string | number> = {
   value: T;
@@ -13,7 +14,7 @@ type Props<T extends string | number> = {
   options: ChipOption<T>[];
   value: T | null;
   onChange: (value: T) => void;
-  onDark?: boolean; // posé sur l'en-tête bleu
+  onDark?: boolean; // posé sur l'en-tête sombre
 };
 
 // Filtres horizontaux (jours, statuts…)
@@ -32,8 +33,9 @@ export function Chips<T extends string | number>({
       {options.map((option) => {
         const selected = option.value === value;
         return (
-          <Pressable
+          <PressableScale
             key={String(option.value)}
+            scaleTo={0.94}
             onPress={() => onChange(option.value)}
             accessibilityRole="button"
             accessibilityState={{ selected }}
@@ -48,10 +50,10 @@ export function Chips<T extends string | number>({
               color={
                 selected
                   ? onDark
-                    ? COLORS.primary
+                    ? COLORS.ink
                     : COLORS.white
                   : onDark
-                    ? COLORS.white
+                    ? "rgba(255,255,255,0.85)"
                     : COLORS.text
               }
             >
@@ -65,9 +67,9 @@ export function Chips<T extends string | number>({
                     backgroundColor: selected
                       ? onDark
                         ? COLORS.primaryLight
-                        : "rgba(255,255,255,0.25)"
+                        : "rgba(255,255,255,0.2)"
                       : onDark
-                        ? "rgba(255,255,255,0.2)"
+                        ? "rgba(255,255,255,0.12)"
                         : COLORS.surfaceMuted,
                   },
                 ]}
@@ -77,10 +79,10 @@ export function Chips<T extends string | number>({
                   color={
                     selected
                       ? onDark
-                        ? COLORS.primary
+                        ? COLORS.primaryDark
                         : COLORS.white
                       : onDark
-                        ? COLORS.white
+                        ? "rgba(255,255,255,0.85)"
                         : COLORS.textSecondary
                   }
                 >
@@ -88,7 +90,7 @@ export function Chips<T extends string | number>({
                 </AppText>
               </View>
             )}
-          </Pressable>
+          </PressableScale>
         );
       })}
     </ScrollView>
@@ -108,10 +110,10 @@ const styles = StyleSheet.create({
   },
   chipLight: { backgroundColor: COLORS.surface, borderColor: COLORS.border },
   chipDark: {
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderColor: "rgba(255,255,255,0.22)",
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderColor: "rgba(255,255,255,0.14)",
   },
-  selectedLight: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  selectedLight: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
   selectedDark: { backgroundColor: COLORS.white, borderColor: COLORS.white },
   text: { fontSize: 14, fontWeight: "600" },
   count: {

@@ -171,8 +171,8 @@ const ParentHomeScreen = () => {
             </Card>
           ) : (
             <View style={{ gap: SIZES.spaceMD }}>
-              {enfants.map((e) => (
-                <Card
+              {enfants.map((e, cardIndex) => (
+                <Card index={cardIndex}
                   key={e.id}
                   onPress={() =>
                     navigation.navigate("EnfantDossier", { idE: e.id })
