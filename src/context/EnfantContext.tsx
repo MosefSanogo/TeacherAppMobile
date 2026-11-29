@@ -69,7 +69,7 @@ const useEnfantsQuery = (annee: string, espace: Profil | null) =>
   });
 
 export function EnfantProvider({ children }: { children: ReactNode }) {
-  const { espace, userToken } = useAuth();
+  const { espace, userToken, mustChange } = useAuth();
   // Année et enfant choisi sont liés à la session : une nouvelle connexion
   // repart de zéro sans avoir à les réinitialiser.
   const [stored, setStored] = useState<{ token: string; annee: string } | null>(
@@ -111,7 +111,10 @@ export function EnfantProvider({ children }: { children: ReactNode }) {
     return () => setEnfantSelector(null);
   }, [selectEnfant]);
 
-  const query = useEnfantsQuery(annee, userToken ? espace : null);
+  const query = useEnfantsQuery(
+    annee,
+    userToken && !mustChange ? espace : null,
+  );
 
   const enfants = useMemo(() => query.data ?? [], [query.data]);
   // par défaut : le premier enfant

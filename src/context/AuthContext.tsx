@@ -36,6 +36,8 @@ interface AuthContextType {
   espace: Profil | null;
   isParent: boolean;
   isEleve: boolean;
+  // élève / parent qui doit changer son mot de passe avant d'utiliser l'app
+  mustChange: boolean;
   login: (token: string, userData: User) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -149,6 +151,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         espace: userInfo ? profilOfRole(userInfo.role) : null,
         isParent: !!userInfo && profilOfRole(userInfo.role) === "parent",
         isEleve: !!userInfo && profilOfRole(userInfo.role) === "eleve",
+        mustChange: !!userInfo?.mustChange,
       }}
     >
       {children}

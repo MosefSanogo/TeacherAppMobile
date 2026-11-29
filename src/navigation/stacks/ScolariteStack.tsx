@@ -62,6 +62,7 @@ export type EleveStackParamList = {
 export type AuthStackParamList = {
   Welcome: undefined;
   login: undefined;
+  ChangePassword: undefined; // 1re connexion élève / parent
 };
 
 // Toutes les routes de l'application (pile racine)

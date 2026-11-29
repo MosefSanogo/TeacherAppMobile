@@ -1,10 +1,13 @@
 import { useNavigation } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BarChart3,
   Bell,
   BadgeCheck,
   CheckCheck,
   FileText,
+  Trophy,
+  UserX,
   LucideIcon,
   Mail,
   Wallet,
@@ -39,6 +42,9 @@ const TYPE_STYLE: Record<string, { icon: LucideIcon; color: string }> = {
   demande: { icon: FileText, color: COLORS.warning },
   paiement: { icon: Wallet, color: COLORS.purple },
   message: { icon: Mail, color: COLORS.primary },
+  note: { icon: BarChart3, color: COLORS.purple },
+  compo: { icon: Trophy, color: COLORS.warning },
+  absence: { icon: UserX, color: COLORS.danger },
 };
 const styleFor = (type?: string) =>
   TYPE_STYLE[String(type ?? "").toLowerCase()] ?? {
@@ -161,7 +167,7 @@ const NotificationsScreen = () => {
               <EmptyState
                 icon={Bell}
                 title="Aucune notification"
-                message="Vous serez prévenu ici quand l'administration traite vos dossiers et demandes."
+                message="Vos nouvelles notes, absences et réponses de l'administration apparaîtront ici."
               />
             )
           }

@@ -85,13 +85,13 @@ const LoginScreen = () => {
   }, []);
 
   const loginMutation = useMutation({
-    mutationFn: () =>
-      authService.login({
-        ecole: ecole.trim(),
-        username: username.trim(),
-        password,
-        profil,
-      }),
+    // Enseignants : table user. Élèves et parents : route dédiée (table acces)
+    mutationFn: () => {
+      const data = { ecole: ecole.trim(), username: username.trim(), password };
+      return profil === "enseignant"
+        ? authService.login({ ...data, profil })
+        : authService.loginPortail({ ...data, profil });
+    },
     onSuccess: async (data: any) => {
       await AsyncStorage.multiSet([
         ["ecole", ecole.trim()],
@@ -114,7 +114,8 @@ const LoginScreen = () => {
     } else if (!ANNEE_REGEX.test(anneeScolaire)) {
       newErrors.anneeScolaire = "Format attendu : 2025-2026.";
     } else if (!isAnneeValide(anneeScolaire)) {
-      newErrors.anneeScolaire = "La 2e année doit suivre la 1re (ex : 2025-2026).";
+      newErrors.anneeScolaire =
+        "La 2e année doit suivre la 1re (ex : 2025-2026).";
     }
     if (!username.trim()) newErrors.username = "Indiquez votre identifiant.";
     if (!password) newErrors.password = "Indiquez votre mot de passe.";
@@ -128,7 +129,8 @@ const LoginScreen = () => {
     loginMutation.mutate();
   };
 
-  const clear = (key: keyof Errors) => setErrors((e) => ({ ...e, [key]: undefined }));
+  const clear = (key: keyof Errors) =>
+    setErrors((e) => ({ ...e, [key]: undefined }));
 
   return (
     <View style={styles.container}>
@@ -183,7 +185,10 @@ const LoginScreen = () => {
                       setServerError("");
                       setProfil(value);
                     }}
-                    style={[styles.segmentItem, selected && styles.segmentSelected]}
+                    style={[
+                      styles.segmentItem,
+                      selected && styles.segmentSelected,
+                    ]}
                     accessibilityRole="radio"
                     accessibilityState={{ selected }}
                     accessibilityLabel={p.label}
@@ -287,7 +292,9 @@ const LoginScreen = () => {
                   hitSlop={12}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"
+                    showPassword
+                      ? "Masquer le mot de passe"
+                      : "Afficher le mot de passe"
                   }
                 >
                   {showPassword ? (
@@ -308,8 +315,13 @@ const LoginScreen = () => {
             />
           </View>
 
-          <AppText variant="caption" center style={{ marginTop: SIZES.spaceLG }}>
-            Identifiants oubliés ? Contactez l&apos;administration de votre école.
+          <AppText
+            variant="caption"
+            center
+            style={{ marginTop: SIZES.spaceLG }}
+          >
+            Identifiants oubliés ? Contactez l&apos;administration de votre
+            école.
           </AppText>
         </ScrollView>
       </KeyboardAvoidingView>

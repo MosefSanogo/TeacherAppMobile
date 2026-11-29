@@ -4,6 +4,7 @@ import { LoadingState } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { EnfantProvider } from "@/context/EnfantContext";
 import LoginScreen from "@/screens/auth/LoginScreen";
+import ChangePasswordScreen from "@/screens/auth/ChangePasswordScreen";
 import WelcomeScreen from "@/screens/auth/WelcomeScreen";
 import NouvelleDemandeScreen from "@/screens/demandes/NouvelleDemandeScreen";
 import MessageDetailScreen from "@/screens/messages/MessageDetailScreen";
@@ -30,7 +31,8 @@ import { RootStackParamList } from "./stacks/ScolariteStack";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function RootStackNavigator() {
-  const { userToken, isLoading, isParent, isEleve, profil } = useAuth();
+  const { userToken, isLoading, isParent, isEleve, profil, mustChange } =
+    useAuth();
 
   // Le temps de vérifier la session enregistrée
   if (isLoading) {
@@ -53,6 +55,12 @@ export default function RootStackNavigator() {
           ) : (
             <Stack.Screen name="login" component={LoginScreen} />
           )
+        ) : mustChange ? (
+          // mot de passe donné par l'école : à changer avant tout le reste
+          <Stack.Screen
+            name="ChangePassword"
+            component={ChangePasswordScreen}
+          />
         ) : isEleve ? (
           <Stack.Group>
             <Stack.Screen name="MainTabs" component={EleveTabNavigator} />

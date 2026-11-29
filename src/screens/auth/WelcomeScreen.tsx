@@ -51,13 +51,18 @@ export default function WelcomeScreen() {
             <Pressable
               key={value}
               onPress={() => setProfil(value)}
-              style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.choice,
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel={`Je suis ${p.label.toLowerCase()}`}
             >
               <IconBox icon={p.icon} color={p.color} size={56} />
               <View style={{ flex: 1 }}>
-                <AppText variant="title">Je suis {p.label.toLowerCase()}</AppText>
+                <AppText variant="title">
+                  Je suis {p.label.toLowerCase()}
+                </AppText>
                 <AppText variant="caption" style={{ marginTop: 2 }}>
                   {p.description}
                 </AppText>

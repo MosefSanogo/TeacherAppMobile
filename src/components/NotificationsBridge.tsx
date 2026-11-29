@@ -43,13 +43,13 @@ function PushBridge({
 }: {
   notifications: NonNullable<typeof Notifications>;
 }) {
-  const { userToken } = useAuth();
+  const { userToken, mustChange } = useAuth();
   const queryClient = useQueryClient();
   const lastResponse = notifications.useLastNotificationResponse();
 
   useEffect(() => {
-    if (userToken) registerForPushNotifications();
-  }, [userToken]);
+    if (userToken && !mustChange) registerForPushNotifications();
+  }, [userToken, mustChange]);
 
   useEffect(() => {
     const received = notifications.addNotificationReceivedListener(() => {
