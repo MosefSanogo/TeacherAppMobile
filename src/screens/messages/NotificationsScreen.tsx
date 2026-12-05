@@ -1,17 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  BarChart3,
-  Bell,
-  BadgeCheck,
-  CheckCheck,
-  FileText,
-  Trophy,
-  UserX,
-  LucideIcon,
-  Mail,
-  Wallet,
-} from "lucide-react-native";
+import { Bell, CheckCheck } from "lucide-react-native";
 import { useMemo } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +15,7 @@ import {
   IconBox,
   LoadingState,
 } from "@/components/ui";
+import { styleFor } from "@/constants/notification-types";
 import { COLORS, SIZES } from "@/constants/theme";
 import { SUMMARY_KEY } from "@/hooks/use-notifications-summary";
 import { openLien } from "@/navigation/openLien";
@@ -35,22 +25,6 @@ import notificationService, {
 import { formatRelative } from "@/utils/date";
 import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 import { showToast } from "@/utils/toast";
-
-// Icône et couleur selon le type de notification
-const TYPE_STYLE: Record<string, { icon: LucideIcon; color: string }> = {
-  dossier: { icon: BadgeCheck, color: COLORS.success },
-  demande: { icon: FileText, color: COLORS.warning },
-  paiement: { icon: Wallet, color: COLORS.purple },
-  message: { icon: Mail, color: COLORS.primary },
-  note: { icon: BarChart3, color: COLORS.purple },
-  compo: { icon: Trophy, color: COLORS.warning },
-  absence: { icon: UserX, color: COLORS.danger },
-};
-const styleFor = (type?: string) =>
-  TYPE_STYLE[String(type ?? "").toLowerCase()] ?? {
-    icon: Bell,
-    color: COLORS.info,
-  };
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();

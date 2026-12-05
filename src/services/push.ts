@@ -5,18 +5,24 @@ import { Platform } from "react-native";
 import { COLORS } from "@/constants/theme";
 import notificationService from "./notification.service";
 import { Notifications } from "./notifications-module";
+import { isRealtimeConnected } from "./realtime";
 
 // Token Expo de cet appareil, gardé pour le retirer à la déconnexion
 const PUSH_TOKEN_KEY = "pushToken";
 
-// Affichage des notifications reçues pendant que l'app est ouverte
+// Affichage des notifications reçues pendant que l'app est ouverte.
+// Connexion temps réel active : la bannière de l'app s'est déjà affichée,
+// on ne double pas avec celle du système.
 Notifications?.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async () => {
+    const live = isRealtimeConnected();
+    return {
+      shouldShowBanner: !live,
+      shouldShowList: true,
+      shouldPlaySound: !live,
+      shouldSetBadge: true,
+    };
+  },
 });
 
 // Demande l'autorisation, récupère le token Expo et l'envoie au backend.

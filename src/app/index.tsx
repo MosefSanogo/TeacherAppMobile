@@ -15,6 +15,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import CustomSplashScreen from "@/components/CustomSplashScreen";
 import { NotificationsBridge } from "@/components/NotificationsBridge";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { RealtimeBridge } from "@/components/RealtimeBridge";
 import { COLORS } from "@/constants/theme";
 import { AuthProvider } from "@/context/AuthContext";
 import { navigationRef } from "@/navigation/navigationRef";
@@ -95,6 +96,7 @@ export default function App() {
             <NavigationContainer ref={navigationRef} theme={navigationTheme}>
               <RootStackNavigator />
               <NotificationsBridge />
+              <RealtimeBridge />
             </NavigationContainer>
 
             {showCustomSplash && <CustomSplashScreen onFinish={hideSplash} />}
