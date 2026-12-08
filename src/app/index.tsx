@@ -18,6 +18,7 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import { RealtimeBridge } from "@/components/RealtimeBridge";
 import { COLORS } from "@/constants/theme";
 import { AuthProvider } from "@/context/AuthContext";
+import { EcoleProvider } from "@/context/EcoleContext";
 import { navigationRef } from "@/navigation/navigationRef";
 
 void SplashScreen.preventAutoHideAsync();
@@ -86,22 +87,25 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
-        <AuthProvider>
-          <View
-            style={{ flex: 1, backgroundColor: COLORS.background }}
-            onLayout={onLayoutRootView}
-          >
-            <OfflineBanner />
+        {/* L'école (adresse de l'API) est connue avant la session */}
+        <EcoleProvider>
+          <AuthProvider>
+            <View
+              style={{ flex: 1, backgroundColor: COLORS.background }}
+              onLayout={onLayoutRootView}
+            >
+              <OfflineBanner />
 
-            <NavigationContainer ref={navigationRef} theme={navigationTheme}>
-              <RootStackNavigator />
-              <NotificationsBridge />
-              <RealtimeBridge />
-            </NavigationContainer>
+              <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+                <RootStackNavigator />
+                <NotificationsBridge />
+                <RealtimeBridge />
+              </NavigationContainer>
 
-            {showCustomSplash && <CustomSplashScreen onFinish={hideSplash} />}
-          </View>
-        </AuthProvider>
+              {showCustomSplash && <CustomSplashScreen onFinish={hideSplash} />}
+            </View>
+          </AuthProvider>
+        </EcoleProvider>
       </SafeAreaProvider>
     </QueryClientProvider>
   );

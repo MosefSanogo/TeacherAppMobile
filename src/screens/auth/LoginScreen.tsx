@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMutation } from "@tanstack/react-query";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -9,6 +10,7 @@ import {
   EyeOff,
   Lock,
   LogIn,
+  RefreshCw,
   School,
   User,
 } from "lucide-react-native";
@@ -27,6 +29,7 @@ import { AppText, Button, TextField } from "@/components/ui";
 import { Profil, PROFIL_LIST, PROFILS } from "@/constants/profil";
 import { COLORS, GRADIENT, HEADER_GLOW, SHADOWS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
+import { useEcole } from "@/context/EcoleContext";
 import authService from "@/services/auth.service";
 import { handleApiError } from "@/utils/handleApiError";
 
@@ -74,6 +77,13 @@ const LoginScreen = () => {
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState("");
 
+  // École reliée à l'app : si son nom est connu (GET /api/ecole), le champ
+  // « École » n'est plus demandé, on envoie ce nom automatiquement.
+  const { ecole: ecoleChoisie, multi, changerEcole } = useEcole();
+  const nomEcole = ecoleChoisie?.nom ?? null;
+  const ecoleAuto = !!nomEcole;
+  const ecoleEnvoyee = () => (ecoleAuto ? (nomEcole as string) : ecole.trim());
+
   // École et année de la dernière connexion
   useEffect(() => {
     AsyncStorage.multiGet(["anneeScolaire", "ecole"])
@@ -87,14 +97,14 @@ const LoginScreen = () => {
   const loginMutation = useMutation({
     // Enseignants : table user. Élèves et parents : route dédiée (table acces)
     mutationFn: () => {
-      const data = { ecole: ecole.trim(), username: username.trim(), password };
+      const data = { ecole: ecoleEnvoyee(), username: username.trim(), password };
       return profil === "enseignant"
         ? authService.login({ ...data, profil })
         : authService.loginPortail({ ...data, profil });
     },
     onSuccess: async (data: any) => {
       await AsyncStorage.multiSet([
-        ["ecole", ecole.trim()],
+        ["ecole", ecoleEnvoyee()],
         ["anneeScolaire", anneeScolaire],
       ]);
       if (data?.token && data?.user) {
@@ -108,7 +118,9 @@ const LoginScreen = () => {
 
   const validate = () => {
     const newErrors: Errors = {};
-    if (!ecole.trim()) newErrors.ecole = "Indiquez le nom de votre école.";
+    if (!ecoleAuto && !ecole.trim()) {
+      newErrors.ecole = "Indiquez le nom de votre école.";
+    }
     if (!anneeScolaire) {
       newErrors.anneeScolaire = "Indiquez l'année scolaire.";
     } else if (!ANNEE_REGEX.test(anneeScolaire)) {
@@ -221,22 +233,59 @@ const LoginScreen = () => {
               </View>
             )}
 
-            <View style={styles.row}>
-              <View style={{ flex: 1.4 }}>
-                <TextField
-                  label="École"
-                  icon={School}
-                  placeholder="Lycée Moderne"
-                  value={ecole}
-                  onChangeText={(t) => {
-                    setEcole(t);
-                    clear("ecole");
-                  }}
-                  autoCapitalize="words"
-                  autoCorrect={false}
-                  error={errors.ecole}
-                />
+            {ecoleAuto && (
+              <View style={styles.ecoleBox}>
+                {ecoleChoisie?.logoUrl ? (
+                  <Image
+                    source={{ uri: ecoleChoisie.logoUrl }}
+                    style={styles.ecoleLogo}
+                    contentFit="contain"
+                    accessibilityIgnoresInvertColors
+                  />
+                ) : (
+                  <School size={22} color={COLORS.primary} />
+                )}
+                <View style={{ flex: 1 }}>
+                  <AppText variant="caption">École</AppText>
+                  <AppText weight="700" numberOfLines={1}>
+                    {nomEcole}
+                  </AppText>
+                </View>
+                {multi && (
+                  <Pressable
+                    onPress={changerEcole}
+                    hitSlop={10}
+                    style={styles.ecoleChanger}
+                    accessibilityRole="button"
+                    accessibilityLabel="Changer d'école"
+                  >
+                    <RefreshCw size={14} color={COLORS.textSecondary} />
+                    <AppText variant="caption" weight="700">
+                      Changer
+                    </AppText>
+                  </Pressable>
+                )}
               </View>
+            )}
+
+            <View style={styles.row}>
+              {!ecoleAuto && (
+                <View style={{ flex: 1.4 }}>
+                  <TextField
+                    label="École"
+                    icon={School}
+                    placeholder="Lycée Moderne"
+                    value={ecole}
+                    onChangeText={(t) => {
+                      setEcole(t);
+                      clear("ecole");
+                    }}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    error={errors.ecole}
+                  />
+                </View>
+              )}
               <View style={{ flex: 1 }}>
                 <TextField
                   label="Année"
@@ -376,6 +425,19 @@ const styles = StyleSheet.create({
     ...SHADOWS.medium,
   },
   row: { flexDirection: "row", gap: SIZES.spaceMD },
+  ecoleBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.spaceMD,
+    padding: SIZES.spaceMD,
+    borderRadius: SIZES.radiusMD,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SIZES.spaceLG,
+  },
+  ecoleLogo: { width: 44, height: 32 },
+  ecoleChanger: { flexDirection: "row", alignItems: "center", gap: 4 },
   segment: {
     flexDirection: "row",
     gap: 6,

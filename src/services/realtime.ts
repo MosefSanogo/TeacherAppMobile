@@ -1,6 +1,6 @@
 import { io, Socket } from "socket.io-client";
 
-import { API_URL } from "./api";
+import { getApiUrl, serverOrigin } from "./ecole";
 import { getToken } from "./token-storage";
 
 // =====================================================
@@ -25,16 +25,23 @@ export type RealtimeMessage = {
   sujet: string;
 };
 
-export const SOCKET_URL = API_URL.replace(/\/api\/?$/, "");
-
 let socket: Socket | null = null;
+let socketUrl: string | null = null;
 
 // Une seule connexion pour toute l'app. Le token est relu à chaque
 // (re)connexion : un nouveau token (changement de mot de passe) est pris
 // en compte sans rien faire de plus.
+// Si l'école (donc le serveur) a changé, l'ancienne connexion est fermée.
 export const getSocket = (): Socket => {
+  const url = serverOrigin(getApiUrl());
+  if (socket && socketUrl !== url) {
+    socket.removeAllListeners();
+    socket.disconnect();
+    socket = null;
+  }
   if (!socket) {
-    socket = io(SOCKET_URL, {
+    socketUrl = url;
+    socket = io(url, {
       path: "/socket.io",
       transports: ["websocket"],
       autoConnect: false,

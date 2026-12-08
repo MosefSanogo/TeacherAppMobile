@@ -1,15 +1,11 @@
 import NetInfo from "@react-native-community/netinfo";
 import { create } from "axios";
+import { getApiUrl } from "./ecole";
 import { getToken } from "./token-storage";
 
-// L'URL de l'API se configure dans .env (EXPO_PUBLIC_API_URL).
-// Sur un téléphone, "localhost" désigne le téléphone lui-même :
-// utilisez l'adresse IP de la machine qui fait tourner le backend.
-export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.1.218:5000/api";
-
+// L'adresse de l'API dépend de l'école choisie (voir services/ecole.ts) :
+// elle est relue à chaque requête par l'intercepteur ci-dessous.
 export const api = create({
-  baseURL: API_URL,
   timeout: 20000,
 });
 
@@ -24,6 +20,7 @@ export const setUnauthorizedHandler = (handler: (() => void) | null) => {
 // Intercepteur : s'exécute automatiquement AVANT chaque requête HTTP
 api.interceptors.request.use(
   async (config) => {
+    config.baseURL = getApiUrl();
     const token = await getToken();
 
     if (token) {

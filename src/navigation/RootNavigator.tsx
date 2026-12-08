@@ -3,7 +3,9 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { LoadingState } from "@/components/ui";
 import { COLORS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
+import { useEcole } from "@/context/EcoleContext";
 import { EnfantProvider } from "@/context/EnfantContext";
+import EcoleScreen from "@/screens/auth/EcoleScreen";
 import LoginScreen from "@/screens/auth/LoginScreen";
 import ChangePasswordScreen from "@/screens/auth/ChangePasswordScreen";
 import WelcomeScreen from "@/screens/auth/WelcomeScreen";
@@ -34,6 +36,8 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export default function RootStackNavigator() {
   const { userToken, isLoading, isParent, isEleve, profil, mustChange } =
     useAuth();
+  // null seulement en mode plusieurs écoles, tant qu'aucune n'est choisie
+  const { ecole } = useEcole();
 
   // Le temps de vérifier la session enregistrée
   if (isLoading) {
@@ -54,7 +58,10 @@ export default function RootStackNavigator() {
           contentStyle: { backgroundColor: COLORS.background },
         }}
       >
-        {userToken === null ? (
+        {ecole === null ? (
+          // avant tout : à quelle école (quel serveur) l'app se relie
+          <Stack.Screen name="Ecole" component={EcoleScreen} />
+        ) : userToken === null ? (
           profil === null ? (
             // première ouverture : choix de l'espace (gardé sur le téléphone)
             <Stack.Screen name="Welcome" component={WelcomeScreen} />

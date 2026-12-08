@@ -60,6 +60,7 @@ export type EleveStackParamList = {
 
 // Écrans avant connexion
 export type AuthStackParamList = {
+  Ecole: undefined; // code de l'école (mode plusieurs écoles)
   Welcome: undefined;
   login: undefined;
   ChangePassword: undefined; // 1re connexion élève / parent
