@@ -40,6 +40,7 @@ const DATA_KEYS: Record<string, string[]> = {
   paiement: ["paiements", "paie"],
   dossier: ["dossier", "profil"],
   demande: ["demandes"],
+  actualite: ["actualites"],
 };
 
 // Connexion temps réel, comme une messagerie : dès qu'un message ou une

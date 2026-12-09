@@ -5,6 +5,7 @@ import {
   FileText,
   LucideIcon,
   Mail,
+  Newspaper,
   Trophy,
   UserX,
   Wallet,
@@ -26,6 +27,7 @@ const TYPE_STYLE: Record<
   notes: { icon: BarChart3, color: COLORS.purple, title: "Nouvelle note" },
   compo: { icon: Trophy, color: COLORS.warning, title: "Note de composition" },
   absence: { icon: UserX, color: COLORS.danger, title: "Absence" },
+  actualite: { icon: Newspaper, color: COLORS.info, title: "Actualité" },
 };
 
 export const styleFor = (type?: string | null) =>

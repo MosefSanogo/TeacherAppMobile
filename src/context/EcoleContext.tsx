@@ -16,13 +16,14 @@ import {
   MULTI_ECOLES,
   saveEcole,
   setApiUrl,
+  setEcoleCode,
 } from "@/services/ecole";
 import { disconnectRealtime } from "@/services/realtime";
 
 interface EcoleContextType {
   // École reliée à l'app (null = pas encore choisie, mode plusieurs écoles)
   ecole: Ecole | null;
-  // true si l'app sert plusieurs écoles (annuaire configuré)
+  // true si l'app sert plusieurs écoles (EXPO_PUBLIC_MULTI_ECOLES)
   multi: boolean;
   choisirEcole: (ecole: Ecole) => Promise<void>;
   // À n'appeler que déconnecté : retourne à l'écran du code école
@@ -39,19 +40,27 @@ export const EcoleProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     const init = async () => {
+      // Un seul serveur pour toutes les écoles
+      setApiUrl(DEFAULT_API_URL);
+
       if (MULTI_ECOLES) {
         const saved = await loadSavedEcole();
         if (saved) {
-          setApiUrl(saved.apiUrl);
-          setEcole(saved);
+          const memorisee = { ...saved, apiUrl: DEFAULT_API_URL };
+          setEcoleCode(memorisee.code);
+          setEcole(memorisee);
+          // nom et logo à jour (modifiables depuis l'administration)
+          fetchEcoleInfo(DEFAULT_API_URL, memorisee.code)
+            .then((info) => setEcole((e) => (e?.code === memorisee.code ? { ...e, ...info } : e)))
+            .catch(() => {});
         }
         setReady(true);
         return;
       }
 
-      // Une seule école : API fixe. Nom et logo chargés en arrière-plan
+      // Une seule école : pas de code. Nom et logo chargés en arrière-plan
       // (l'app fonctionne aussi avec un ancien backend sans /api/ecole).
-      setApiUrl(DEFAULT_API_URL);
+      setEcoleCode(null);
       const base: Ecole = {
         code: null,
         apiUrl: DEFAULT_API_URL,
@@ -71,6 +80,7 @@ export const EcoleProvider = ({ children }: { children: ReactNode }) => {
   const choisirEcole = useCallback(async (value: Ecole) => {
     disconnectRealtime();
     setApiUrl(value.apiUrl);
+    setEcoleCode(value.code);
     await saveEcole(value).catch(() => {});
     setEcole(value);
   }, []);
@@ -78,6 +88,7 @@ export const EcoleProvider = ({ children }: { children: ReactNode }) => {
   const changerEcole = useCallback(async () => {
     if (!MULTI_ECOLES) return;
     disconnectRealtime();
+    setEcoleCode(null);
     await clearSavedEcole().catch(() => {});
     setEcole(null);
   }, []);

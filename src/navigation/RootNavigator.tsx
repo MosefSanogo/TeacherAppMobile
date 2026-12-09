@@ -5,6 +5,7 @@ import { COLORS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useEcole } from "@/context/EcoleContext";
 import { EnfantProvider } from "@/context/EnfantContext";
+import ActualiteDetailScreen from "@/screens/actualites/ActualiteDetailScreen";
 import EcoleScreen from "@/screens/auth/EcoleScreen";
 import LoginScreen from "@/screens/auth/LoginScreen";
 import ChangePasswordScreen from "@/screens/auth/ChangePasswordScreen";
@@ -94,6 +95,10 @@ export default function RootStackNavigator() {
               name="Notifications"
               component={NotificationsScreen}
             />
+            <Stack.Screen
+              name="ActualiteDetail"
+              component={ActualiteDetailScreen}
+            />
           </Stack.Group>
         ) : isParent ? (
           <Stack.Group>
@@ -110,6 +115,10 @@ export default function RootStackNavigator() {
             <Stack.Screen
               name="Notifications"
               component={NotificationsScreen}
+            />
+            <Stack.Screen
+              name="ActualiteDetail"
+              component={ActualiteDetailScreen}
             />
           </Stack.Group>
         ) : (
@@ -145,6 +154,10 @@ export default function RootStackNavigator() {
             <Stack.Screen
               name="Notifications"
               component={NotificationsScreen}
+            />
+            <Stack.Screen
+              name="ActualiteDetail"
+              component={ActualiteDetailScreen}
             />
           </Stack.Group>
         )}

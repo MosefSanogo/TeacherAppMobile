@@ -1,6 +1,6 @@
 import NetInfo from "@react-native-community/netinfo";
 import { create } from "axios";
-import { getApiUrl } from "./ecole";
+import { getApiUrl, getEcoleCode } from "./ecole";
 import { getToken } from "./token-storage";
 
 // L'adresse de l'API dépend de l'école choisie (voir services/ecole.ts) :
@@ -21,6 +21,13 @@ export const setUnauthorizedHandler = (handler: (() => void) | null) => {
 api.interceptors.request.use(
   async (config) => {
     config.baseURL = getApiUrl();
+
+    // Mode plusieurs écoles : le serveur choisit la base de l'école
+    const code = getEcoleCode();
+    if (code) {
+      config.headers["X-Ecole"] = code;
+    }
+
     const token = await getToken();
 
     if (token) {

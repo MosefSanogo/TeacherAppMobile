@@ -7,6 +7,8 @@ import { navigationRef } from "./navigationRef";
 //   "messages"                                  -> liste des messages
 //   "notification(s)"                           -> liste des notifications
 //   "profil", "dossier"                         -> onglet Profil / Accueil (parent)
+//   "actualite/12", "actualite:12"              -> détail de l'actualité 12
+//   "actualite(s)", "actu"                      -> onglet Actu (les trois espaces)
 // Enseignant :
 //   "demande(s)" -> Demandes, "paie|paiement|salaire" -> historique de paie,
 //   "planning|emploi" -> Planning, "scolarite|notes|evaluation" -> Scolarité
@@ -39,6 +41,13 @@ export const openLien = (lien?: string | null): boolean => {
     navigationRef.navigate("MainTabs", { screen });
     return true;
   };
+
+  const actualite = value.match(/^actu(?:alites?)?(?:[/:]|\?id=)(\d+)/);
+  if (actualite) {
+    navigationRef.navigate("ActualiteDetail", { id: Number(actualite[1]) });
+    return true;
+  }
+  if (value.startsWith("actu")) return tab("Actualites");
 
   if (value.startsWith("message")) {
     navigationRef.navigate("Messages");

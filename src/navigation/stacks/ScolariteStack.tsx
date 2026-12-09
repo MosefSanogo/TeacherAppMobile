@@ -33,6 +33,7 @@ export type ScolariteStackParamList = {
   HistoriquePaie: undefined;
   Messages: undefined;
   MessageDetail: { id: number };
+  ActualiteDetail: { id: number }; // les trois espaces
   Notifications: undefined;
   NouvelleDemande: undefined;
   StudentProfil: {

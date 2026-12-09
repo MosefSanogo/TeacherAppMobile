@@ -6,6 +6,7 @@ import {
   GraduationCap,
   House,
   LucideIcon,
+  Newspaper,
   UserRound,
   Wallet,
 } from "lucide-react-native";
@@ -13,6 +14,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { COLORS } from "@/constants/theme";
+import ActualitesScreen from "@/screens/actualites/ActualitesScreen";
 import DemandesScreen from "@/screens/demandes/DemandesScreen";
 import HomeScreen from "@/screens/home/HomeScreen";
 import EleveHomeScreen from "@/screens/eleve/EleveHomeScreen";
@@ -39,6 +41,12 @@ type TabConfig = {
 const TEACHER_TABS: TabConfig = [
   { name: "Home", label: "Accueil", icon: House, component: HomeScreen },
   {
+    name: "Actualites",
+    label: "Actu",
+    icon: Newspaper,
+    component: ActualitesScreen,
+  },
+  {
     name: "Planning",
     label: "Planning",
     icon: CalendarDays,
@@ -64,9 +72,15 @@ const TEACHER_TABS: TabConfig = [
   },
 ];
 
-// Espace parent (mêmes noms "Home" et "Profile" pour les liens des notifications)
+// Espace parent (mêmes noms "Home", "Actualites" et "Profile" pour les liens des notifications)
 const PARENT_TABS: TabConfig = [
   { name: "Home", label: "Accueil", icon: House, component: ParentHomeScreen },
+  {
+    name: "Actualites",
+    label: "Actu",
+    icon: Newspaper,
+    component: ActualitesScreen,
+  },
   {
     name: "Notes",
     label: "Notes",
@@ -90,6 +104,12 @@ const PARENT_TABS: TabConfig = [
 // Espace élève (écrans Notes et Paiements partagés avec le parent)
 const ELEVE_TABS: TabConfig = [
   { name: "Home", label: "Accueil", icon: House, component: EleveHomeScreen },
+  {
+    name: "Actualites",
+    label: "Actu",
+    icon: Newspaper,
+    component: ActualitesScreen,
+  },
   {
     name: "Notes",
     label: "Notes",

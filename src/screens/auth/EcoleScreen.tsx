@@ -24,10 +24,10 @@ import { AppText, Button, TextField } from "@/components/ui";
 import { COLORS, GRADIENT, HEADER_GLOW, SHADOWS, SIZES } from "@/constants/theme";
 import { useEcole } from "@/context/EcoleContext";
 import {
+  DEFAULT_API_URL,
   Ecole,
   EcoleError,
   fetchEcoleInfo,
-  normaliserCode,
   resoudreCode,
 } from "@/services/ecole";
 
@@ -45,9 +45,15 @@ export default function EcoleScreen() {
     setError("");
     setLoading(true);
     try {
-      const apiUrl = await resoudreCode(code);
-      const info = await fetchEcoleInfo(apiUrl);
-      setTrouvee({ code: normaliserCode(code), apiUrl, ...info });
+      // le serveur vérifie le code, puis renvoie nom, ville et logo de l'école
+      const resolue = await resoudreCode(code);
+      const info = await fetchEcoleInfo(DEFAULT_API_URL, resolue.code);
+      setTrouvee({
+        code: resolue.code,
+        apiUrl: DEFAULT_API_URL,
+        ...info,
+        nom: info.nom ?? resolue.nom,
+      });
     } catch (e) {
       setError(
         e instanceof EcoleError ? e.message : "Une erreur est survenue. Réessayez.",
