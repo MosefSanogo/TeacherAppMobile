@@ -21,7 +21,7 @@ export const MULTI_ECOLES = process.env.EXPO_PUBLIC_MULTI_ECOLES === "true";
 // Sur un téléphone, "localhost" désigne le téléphone lui-même :
 // utilisez l'adresse IP de la machine qui fait tourner le backend.
 export const DEFAULT_API_URL = (
-  process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.1.218/api"
+  process.env.EXPO_PUBLIC_API_URL ?? "https://api.eduq-app.com/api"
 ).replace(/\/+$/, "");
 
 const STORAGE_KEY = "ecoleSelection";

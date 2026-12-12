@@ -5,16 +5,28 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.eduq-app.com/api",
+        "EXPO_PUBLIC_MULTI_ECOLES": "true"
+      }
     },
     "preview": {
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.eduq-app.com/api",
+        "EXPO_PUBLIC_MULTI_ECOLES": "true"
       }
     },
     "production": {
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.eduq-app.com/api",
+        "EXPO_PUBLIC_MULTI_ECOLES": "true"
       }
     }
   },

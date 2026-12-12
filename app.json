@@ -8,10 +8,12 @@
     "scheme": "teachermobile",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/icone.png"
+      "icon": "./assets/images/icone.png",
+      "bundleIdentifier": "com.mosef758752955.teachermobile"
     },
     "android": {
       "package": "com.mosef_758752955.teachermobile",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#F5F4F0",
@@ -47,7 +49,8 @@
           "color": "#047857",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,
