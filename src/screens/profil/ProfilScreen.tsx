@@ -32,6 +32,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
 import { useNotificationsSummary } from "@/hooks/use-notifications-summary";
 import { RootStackParamList } from "@/navigation/stacks/ScolariteStack";
+import { useOutbox } from "@/offline/use-outbox";
 
 const InfoRow = ({
   icon,
@@ -89,7 +90,8 @@ const MenuRow = ({
 );
 
 const ProfilScreen = () => {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { userInfo, logout } = useAuth();
   const annee = useAnneeScolaire();
   const { messages, notifications } = useNotificationsSummary();
@@ -104,18 +106,28 @@ const ProfilScreen = () => {
     }, []),
   );
 
+  const { pending } = useOutbox();
+
+  // Les saisies hors ligne restent sur le téléphone et partiront à la
+  // prochaine connexion de ce même compte
   const confirmLogout = () =>
-    Alert.alert("Se déconnecter ?", "Vous devrez saisir à nouveau vos identifiants.", [
-      { text: "Annuler", style: "cancel" },
-      {
-        text: "Se déconnecter",
-        style: "destructive",
-        onPress: async () => {
-          setLoggingOut(true);
-          await logout();
+    Alert.alert(
+      "Se déconnecter ?",
+      pending.length > 0
+        ? `${pending.length} saisie(s) hors ligne ne sont pas encore envoyées. Elles resteront sur ce téléphone et partiront quand vous vous reconnecterez avec ce compte.`
+        : "Vous devrez saisir à nouveau vos identifiants.",
+      [
+        { text: "Annuler", style: "cancel" },
+        {
+          text: "Se déconnecter",
+          style: "destructive",
+          onPress: async () => {
+            setLoggingOut(true);
+            await logout();
+          },
         },
-      },
-    ]);
+      ],
+    );
 
   const fullName = `${userInfo?.prenom ?? ""} ${userInfo?.nom ?? ""}`.trim();
 
@@ -144,11 +156,20 @@ const ProfilScreen = () => {
         <View style={styles.body}>
           <SectionHeader title="Informations" />
           <Card style={{ paddingVertical: SIZES.spaceSM }}>
-            <InfoRow icon={User} label="Identifiant" value={userInfo?.username} />
+            <InfoRow
+              icon={User}
+              label="Identifiant"
+              value={userInfo?.username}
+            />
             <InfoRow icon={Mail} label="E-mail" value={userInfo?.email} />
             <InfoRow icon={Phone} label="Téléphone" value={userInfo?.tel} />
             <InfoRow icon={School} label="École" value={ecole} />
-            <InfoRow icon={CalendarDays} label="Année scolaire" value={annee} last />
+            <InfoRow
+              icon={CalendarDays}
+              label="Année scolaire"
+              value={annee}
+              last
+            />
           </Card>
 
           <SectionHeader title="Raccourcis" />
@@ -170,7 +191,9 @@ const ProfilScreen = () => {
             icon={FileText}
             color={COLORS.warning}
             label="Mes demandes"
-            onPress={() => navigation.navigate("MainTabs", { screen: "Demandes" })}
+            onPress={() =>
+              navigation.navigate("MainTabs", { screen: "Demandes" })
+            }
           />
           <MenuRow
             icon={Wallet}

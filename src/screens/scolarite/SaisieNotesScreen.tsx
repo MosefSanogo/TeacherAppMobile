@@ -32,8 +32,9 @@ import {
   NoteForm,
   ScolariteStackNavigationProp,
 } from "@/navigation/stacks/ScolariteStack";
+import { submitOrQueue } from "@/offline/sync";
+import { useOfflineOwner } from "@/offline/use-outbox";
 import evaluationService from "@/services/evaluation.service";
-import noteService from "@/services/note.service";
 import studentService from "@/services/student.service";
 import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
@@ -49,6 +50,7 @@ export default function SaisieNotesScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { noteForm } = useRoute().params as { noteForm: NoteForm };
+  const owner = useOfflineOwner();
 
   // notes saisies, par id d'élève
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -68,7 +70,8 @@ export default function SaisieNotesScreen() {
     refetch,
   } = useQuery({
     queryKey: ["eleves", noteForm.classeId, noteForm.annee],
-    queryFn: () => studentService.getStudents(noteForm.classeId, noteForm.annee),
+    queryFn: () =>
+      studentService.getStudents(noteForm.classeId, noteForm.annee),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
@@ -77,8 +80,15 @@ export default function SaisieNotesScreen() {
   const eleves: Eleve[] = useMemo(
     () =>
       [...(students ?? [])]
-        .sort((a, b) => `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`))
-        .map((e) => ({ id: e.id, nom: e.nom, prenom: e.prenom, note: notes[e.id] })),
+        .sort((a, b) =>
+          `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`),
+        )
+        .map((e) => ({
+          id: e.id,
+          nom: e.nom,
+          prenom: e.prenom,
+          note: notes[e.id],
+        })),
     [students, notes],
   );
 
@@ -120,23 +130,47 @@ export default function SaisieNotesScreen() {
     }));
 
     try {
-      if (noteForm.type === "evaluation") {
-        await noteService.create({ eleves: payload, idE: Number(noteForm.evalId) });
+      // Sans réseau, les notes vont dans la file d'attente (SQLite) et
+      // partiront toutes seules au retour du réseau
+      let resultat: "sent" | "queued";
+      if (noteForm.draft) {
+        resultat = await submitOrQueue(
+          owner,
+          "evaluation_notes",
+          { evaluation: noteForm.draft, eleves: payload },
+          `${noteForm.draft.titre} · ${noteForm.matiere} (${payload.length} notes)`,
+        );
+      } else if (noteForm.type === "evaluation") {
+        resultat = await submitOrQueue(
+          owner,
+          "notes",
+          { eleves: payload, idE: Number(noteForm.evalId) },
+          `Notes · ${noteForm.matiere} (${payload.length} élèves)`,
+        );
       } else {
-        await noteService.createComp({
-          eleves: payload.map((item) => ({ id: item.id, note: item.note })),
-          mat: noteForm.matiere,
-          annee: noteForm.annee,
-          idC: noteForm.classeId,
-          idE: Number(noteForm.evalId),
-        });
+        resultat = await submitOrQueue(
+          owner,
+          "compo",
+          {
+            eleves: payload.map((item) => ({ id: item.id, note: item.note })),
+            mat: noteForm.matiere,
+            annee: noteForm.annee,
+            idC: noteForm.classeId,
+            idE: Number(noteForm.evalId),
+          },
+          `Composition · ${noteForm.matiere} (${payload.length} élèves)`,
+        );
       }
       setSaved(true);
       queryClient.invalidateQueries({ queryKey: ["notes-eval"] });
       queryClient.invalidateQueries({ queryKey: ["notes-compo"] });
       Alert.alert(
-        "Notes enregistrées",
-        `${payload.length} note(s) enregistrée(s) avec succès.`,
+        resultat === "queued"
+          ? "Notes enregistrées hors ligne"
+          : "Notes enregistrées",
+        resultat === "queued"
+          ? `${payload.length} note(s) gardée(s) sur le téléphone. Elles seront envoyées automatiquement au retour du réseau.`
+          : `${payload.length} note(s) enregistrée(s) avec succès.`,
         [
           {
             text: "OK",
@@ -180,33 +214,37 @@ export default function SaisieNotesScreen() {
   // - avec des notes saisies, on demande confirmation ;
   // - une évaluation créée mais jamais notée est supprimée.
   // Désactivé une fois les notes enregistrées.
-  usePreventRemove(!saved && (edit || noteForm.type === "evaluation"), ({ data }) => {
-    const leave = async () => {
-      try {
-        if (noteForm.type === "evaluation") {
-          await evaluationService.deleteEval(Number(noteForm.evalId));
+  usePreventRemove(
+    !saved && (edit || noteForm.type === "evaluation"),
+    ({ data }) => {
+      const leave = async () => {
+        try {
+          // brouillon hors ligne : rien n'existe encore sur le serveur
+          if (noteForm.type === "evaluation" && !noteForm.draft) {
+            await evaluationService.deleteEval(Number(noteForm.evalId));
+          }
+        } catch {
+          // l'évaluation restera dans la liste "à noter" : pas bloquant
+        } finally {
+          navigation.dispatch(data.action);
         }
-      } catch {
-        // l'évaluation restera dans la liste "à noter" : pas bloquant
-      } finally {
-        navigation.dispatch(data.action);
-      }
-    };
+      };
 
-    if (!edit) {
-      leave();
-      return;
-    }
-    Alert.alert(
-      "Quitter sans enregistrer ?",
-      "Les notes saisies seront perdues.",
-      [
-        { text: "Rester", style: "cancel" },
-        { text: "Quitter", style: "destructive", onPress: leave },
-      ],
-      { cancelable: true },
-    );
-  });
+      if (!edit) {
+        leave();
+        return;
+      }
+      Alert.alert(
+        "Quitter sans enregistrer ?",
+        "Les notes saisies seront perdues.",
+        [
+          { text: "Rester", style: "cancel" },
+          { text: "Quitter", style: "destructive", onPress: leave },
+        ],
+        { cancelable: true },
+      );
+    },
+  );
 
   const renderEleve = ({ item, index }: { item: Eleve; index: number }) => {
     const filled = item.note !== undefined && item.note !== "";
@@ -231,7 +269,9 @@ export default function SaisieNotesScreen() {
             keyboardType="decimal-pad"
             returnKeyType={index < elevesFilter.length - 1 ? "next" : "done"}
             onSubmitEditing={() => focusNext(index)}
-            submitBehavior={index < elevesFilter.length - 1 ? "submit" : "blurAndSubmit"}
+            submitBehavior={
+              index < elevesFilter.length - 1 ? "submit" : "blurAndSubmit"
+            }
             placeholder="—"
             placeholderTextColor={COLORS.textMuted}
             style={styles.noteInput}
@@ -269,7 +309,9 @@ export default function SaisieNotesScreen() {
             )}
           </View>
           <View style={styles.progressTrack}>
-            <View style={[styles.progressBar, { width: `${progress * 100}%` }]} />
+            <View
+              style={[styles.progressBar, { width: `${progress * 100}%` }]}
+            />
           </View>
         </View>
         <View style={{ marginTop: SIZES.spaceMD }}>
@@ -311,7 +353,12 @@ export default function SaisieNotesScreen() {
         />
       )}
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + SIZES.spaceMD }]}>
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: insets.bottom + SIZES.spaceMD },
+        ]}
+      >
         <Button
           title={`Enregistrer ${saisies.length > 0 ? `(${saisies.length})` : "les notes"}`}
           icon={Save}
@@ -339,7 +386,11 @@ const styles = StyleSheet.create({
     marginTop: SIZES.spaceSM,
     overflow: "hidden",
   },
-  progressBar: { height: "100%", borderRadius: 4, backgroundColor: COLORS.white },
+  progressBar: {
+    height: "100%",
+    borderRadius: 4,
+    backgroundColor: COLORS.white,
+  },
   list: { padding: SIZES.spaceLG, gap: SIZES.spaceSM, paddingBottom: 120 },
   row: {
     flexDirection: "row",
@@ -363,7 +414,10 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     backgroundColor: COLORS.surfaceMuted,
   },
-  noteBoxFilled: { borderColor: COLORS.success, backgroundColor: COLORS.successLight },
+  noteBoxFilled: {
+    borderColor: COLORS.success,
+    backgroundColor: COLORS.successLight,
+  },
   noteInput: {
     width: 52,
     textAlign: "center",

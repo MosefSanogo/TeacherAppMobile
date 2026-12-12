@@ -15,11 +15,13 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import CustomSplashScreen from "@/components/CustomSplashScreen";
 import { NotificationsBridge } from "@/components/NotificationsBridge";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { OfflineSyncBridge } from "@/components/OfflineSyncBridge";
 import { RealtimeBridge } from "@/components/RealtimeBridge";
 import { COLORS } from "@/constants/theme";
 import { AuthProvider } from "@/context/AuthContext";
 import { EcoleProvider } from "@/context/EcoleContext";
 import { navigationRef } from "@/navigation/navigationRef";
+import { queryPersister } from "@/offline/query-cache";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -30,6 +32,8 @@ const queryClient = new QueryClient({
       gcTime: 1000 * 60 * 60 * 24,
       retry: 2,
       refetchOnWindowFocus: true,
+      // chaque requête réussie est gardée dans SQLite (mode hors ligne)
+      persister: queryPersister.persisterFn,
     },
   },
 });
@@ -100,6 +104,7 @@ export default function App() {
                 <RootStackNavigator />
                 <NotificationsBridge />
                 <RealtimeBridge />
+                <OfflineSyncBridge />
               </NavigationContainer>
 
               {showCustomSplash && <CustomSplashScreen onFinish={hideSplash} />}

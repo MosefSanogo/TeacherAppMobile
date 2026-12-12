@@ -39,6 +39,8 @@ import { COLORS, SIZES } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
 import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
+import type { EvaluationDraft } from "@/offline/outbox";
+import { isOfflineError, isOnline } from "@/offline/sync";
 import affectationService from "@/services/affectation.service";
 import evaluationService from "@/services/evaluation.service";
 import otherService from "@/services/other.service";
@@ -47,7 +49,11 @@ import { showToast } from "@/utils/toast";
 
 // 15/08/2026
 const formatDisplay = (d: Date) =>
-  d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  d.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
 
 const BAREMES = ["10", "20", "40", "100"];
 
@@ -86,7 +92,8 @@ export default function EvaluationsScreen() {
   });
 
   const periodes: SelectOption[] = useMemo(
-    () => (periodesQuery.data ?? []).map((p) => ({ value: p.lib, label: p.lib })),
+    () =>
+      (periodesQuery.data ?? []).map((p) => ({ value: p.lib, label: p.lib })),
     [periodesQuery.data],
   );
 
@@ -95,7 +102,8 @@ export default function EvaluationsScreen() {
     const map = new Map<string, SelectOption>();
     (affectationsQuery.data ?? []).forEach((a) => {
       const value = String(a.idC);
-      if (!map.has(value)) map.set(value, { value, label: a.name, hint: a.niveau });
+      if (!map.has(value))
+        map.set(value, { value, label: a.name, hint: a.niveau });
     });
     return Array.from(map.values());
   }, [affectationsQuery.data]);
@@ -114,7 +122,9 @@ export default function EvaluationsScreen() {
   const handleClasseChange = (value: string) => {
     setClasse(value);
     // une seule matière dans cette classe : on la choisit directement
-    const list = (affectationsQuery.data ?? []).filter((a) => String(a.idC) === value);
+    const list = (affectationsQuery.data ?? []).filter(
+      (a) => String(a.idC) === value,
+    );
     setMatiere(list.length === 1 ? String(list[0].matiere) : "");
   };
 
@@ -129,10 +139,16 @@ export default function EvaluationsScreen() {
     if (!periode) return stop("Veuillez sélectionner une période.");
     if (!classe) return stop("Veuillez sélectionner une classe.");
     if (!matiere) return stop("Veuillez sélectionner une matière.");
-    if (!libelle.trim()) return stop("Veuillez donner un titre à l'évaluation.");
+    if (!libelle.trim())
+      return stop("Veuillez donner un titre à l'évaluation.");
 
     const bareme = Number(noteSur.replace(",", "."));
-    if (!noteSur.trim() || Number.isNaN(bareme) || bareme <= 0 || bareme > 100) {
+    if (
+      !noteSur.trim() ||
+      Number.isNaN(bareme) ||
+      bareme <= 0 ||
+      bareme > 100
+    ) {
       return stop("La note maximale doit être un nombre entre 1 et 100.");
     }
     if (!date) return stop("Veuillez choisir la date.");
@@ -143,31 +159,50 @@ export default function EvaluationsScreen() {
       return stop(`La date doit être dans l'année scolaire ${annee}.`);
     }
 
+    const evaluation: EvaluationDraft = {
+      periode,
+      classe,
+      matiere,
+      titre: libelle.trim(),
+      note: bareme,
+      date,
+      affiche: afficheBulletin,
+      annee,
+    };
+    const base = {
+      noteSur: bareme,
+      matiere,
+      annee,
+      classeId: Number(classe),
+      type: "evaluation" as const,
+    };
+
+    // Hors ligne : l'évaluation sera créée sur le serveur avec ses notes
+    const continuerHorsLigne = () => {
+      showToast("Hors ligne : l'évaluation sera créée à l'envoi des notes.");
+      navigation.navigate("SaisieNote", {
+        noteForm: { ...base, evalId: "", draft: evaluation },
+      });
+      setLibelle("");
+    };
+
     setLoader(true);
     try {
-      const response = await evaluationService.register({
-        periode,
-        classe,
-        matiere,
-        titre: libelle.trim(),
-        note: bareme,
-        date,
-        affiche: afficheBulletin,
-        annee,
-      });
+      if (!(await isOnline())) {
+        continuerHorsLigne();
+        return;
+      }
+      const response = await evaluationService.register(evaluation);
       showToast("Évaluation créée. Saisissez maintenant les notes.");
       navigation.navigate("SaisieNote", {
-        noteForm: {
-          noteSur: bareme,
-          matiere,
-          annee,
-          classeId: Number(classe),
-          evalId: String(response.id),
-          type: "evaluation",
-        },
+        noteForm: { ...base, evalId: String(response.id) },
       });
       setLibelle("");
     } catch (error) {
+      if (isOfflineError(error)) {
+        continuerHorsLigne();
+        return;
+      }
       Alert.alert("Impossible de créer l'évaluation", getErrorMessage(error));
     } finally {
       setLoader(false);
@@ -222,7 +257,11 @@ export default function EvaluationsScreen() {
               />
               <SelectField
                 label="Matière"
-                placeholder={classe ? "Choisir une matière" : "Choisissez d'abord la classe"}
+                placeholder={
+                  classe
+                    ? "Choisir une matière"
+                    : "Choisissez d'abord la classe"
+                }
                 icon={BookOpen}
                 value={matiere}
                 options={matieres}
@@ -260,7 +299,10 @@ export default function EvaluationsScreen() {
                   <Pressable
                     key={b}
                     onPress={() => setNoteSur(b)}
-                    style={[styles.bareme, noteSur === b && styles.baremeActive]}
+                    style={[
+                      styles.bareme,
+                      noteSur === b && styles.baremeActive,
+                    ]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: noteSur === b }}
                   >
@@ -294,7 +336,10 @@ export default function EvaluationsScreen() {
                 accessibilityLabel={`Date : ${date || "non choisie"}`}
               >
                 <CalendarDays size={20} color={COLORS.primary} />
-                <AppText style={{ flex: 1 }} color={date ? COLORS.text : COLORS.textMuted}>
+                <AppText
+                  style={{ flex: 1 }}
+                  color={date ? COLORS.text : COLORS.textMuted}
+                >
                   {date || "JJ/MM/AAAA"}
                 </AppText>
                 {!!date && (
@@ -325,15 +370,24 @@ export default function EvaluationsScreen() {
                 <Switch
                   value={afficheBulletin}
                   onValueChange={setAfficheBulletin}
-                  trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
-                  thumbColor={afficheBulletin ? COLORS.primary : COLORS.textMuted}
+                  trackColor={{
+                    false: COLORS.border,
+                    true: COLORS.primaryLight,
+                  }}
+                  thumbColor={
+                    afficheBulletin ? COLORS.primary : COLORS.textMuted
+                  }
                 />
               </View>
             </Card>
 
             {!!classeLabel && !!matiere && !!libelle.trim() && (
               <Card style={styles.summary}>
-                <IconBox icon={ClipboardList} color={COLORS.primary} size={40} />
+                <IconBox
+                  icon={ClipboardList}
+                  color={COLORS.primary}
+                  size={40}
+                />
                 <View style={{ flex: 1 }}>
                   <AppText weight="700" numberOfLines={1}>
                     {libelle.trim()}
@@ -375,7 +429,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: COLORS.surface,
   },
-  baremeActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  baremeActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
   dateInput: {
     minHeight: SIZES.inputHeight,
     flexDirection: "row",

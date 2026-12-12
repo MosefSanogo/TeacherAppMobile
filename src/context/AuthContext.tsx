@@ -1,9 +1,11 @@
 import { Profil, PROFIL_KEY, profilOfRole } from "@/constants/profil";
+import { clearQueryCache, restoreQueryCache } from "@/offline/query-cache";
 import { setUnauthorizedHandler } from "@/services/api";
 import { unregisterPushNotifications } from "@/services/push";
 import { setSessionProfil } from "@/services/session";
 import { getToken, removeToken, setToken } from "@/services/token-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import NetInfo from "@react-native-community/netinfo";
 import { useQueryClient } from "@tanstack/react-query";
 import { jwtDecode } from "jwt-decode";
 import React, {
@@ -76,6 +78,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     await setProfil(profilOfRole(userData.role));
     setSessionProfil(profilOfRole(userData.role));
     queryClient.clear();
+    await clearQueryCache();
     setUserInfo(userData);
     setUserToken(token);
   };
@@ -87,6 +90,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setUserInfo(null);
     setSessionProfil(null);
     queryClient.clear();
+    // le cache hors ligne aussi (les saisies non envoyées sont conservées)
+    await clearQueryCache();
     await removeToken().catch(() => {});
     await AsyncStorage.removeItem("userInfo").catch(() => {});
   }, [queryClient]);
@@ -110,10 +115,24 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
         if (token && data) {
           const decoded = jwtDecode<JwtPayload>(token);
-          if (decoded.exp < Date.now() / 1000) {
+          const user: User = JSON.parse(data);
+          const expire = decoded.exp < Date.now() / 1000;
+
+          // Mode hors ligne (enseignant) : sans réseau, on garde la session
+          // même si le token a expiré, pour consulter et saisir. Au retour
+          // du réseau, l'API répond 401 : reconnexion, puis envoi des saisies.
+          let garder = !expire;
+          if (expire && user.role === "Enseignant") {
+            const net = await NetInfo.fetch();
+            garder =
+              net.isConnected === false || net.isInternetReachable === false;
+          }
+
+          if (!garder) {
             await clearSession(); // token expiré
           } else {
-            const user: User = JSON.parse(data);
+            // données consultées lors des sessions précédentes
+            await restoreQueryCache(queryClient);
             setSessionProfil(profilOfRole(user.role));
             setUserToken(token);
             setUserInfo(user);

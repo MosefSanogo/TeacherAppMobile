@@ -29,7 +29,10 @@ import {
 } from "@/components/ui";
 import { COLORS, SIZES } from "@/constants/theme";
 import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
+import { submitOrQueue } from "@/offline/sync";
+import { useOfflineOwner } from "@/offline/use-outbox";
 import noteService from "@/services/note.service";
+import { showToast } from "@/utils/toast";
 import { colorFor } from "@/utils/color";
 import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
@@ -70,6 +73,7 @@ const ResultatEleveScreen = () => {
   const navigation = useNavigation<ScolariteStackNavigationProp>();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const owner = useOfflineOwner();
   const { resultatEleve } = useRoute().params as Params;
   const { idEleve, nom, prenom, idC, annee, matieresProf } = resultatEleve;
 
@@ -79,11 +83,13 @@ const ResultatEleveScreen = () => {
 
   const evalQuery = useQuery<any[]>({
     queryKey: ["notes-eval", idEleve, annee, idC],
-    queryFn: async () => (await noteService.getStudentNotes(idEleve, annee, idC)) ?? [],
+    queryFn: async () =>
+      (await noteService.getStudentNotes(idEleve, annee, idC)) ?? [],
   });
   const compoQuery = useQuery<any[]>({
     queryKey: ["notes-compo", idEleve, annee, idC],
-    queryFn: async () => (await noteService.getStudentCompo(idEleve, annee, idC)) ?? [],
+    queryFn: async () =>
+      (await noteService.getStudentCompo(idEleve, annee, idC)) ?? [],
   });
 
   const current = mode === "eval" ? evalQuery : compoQuery;
@@ -117,12 +123,25 @@ const ResultatEleveScreen = () => {
   }, [current.data, matieresProf]);
 
   const updateMutation = useMutation({
+    // hors ligne : la correction part dans la file d'attente
     mutationFn: ({ id, note }: { id: number; note: number }) =>
-      mode === "eval" ? noteService.updateNote(id, note) : noteService.updateCompo(id, note),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: [mode === "eval" ? "notes-eval" : "notes-compo", idEleve],
-      });
+      submitOrQueue(
+        owner,
+        mode === "eval" ? "update_note" : "update_compo",
+        { id, note },
+        `Correction · ${prenom} ${nom} : ${note}/${NOTE_SUR}`,
+      ),
+    onSuccess: (resultat, { id, note }) => {
+      const key = [mode === "eval" ? "notes-eval" : "notes-compo", idEleve];
+      if (resultat === "queued") {
+        // affichage immédiat de la nouvelle note, en attendant l'envoi
+        queryClient.setQueriesData<any[]>({ queryKey: key }, (rows) =>
+          rows?.map((r) => (r.id === id ? { ...r, note } : r)),
+        );
+        showToast("Hors ligne : correction envoyée au retour du réseau.");
+      } else {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
       setEditing(null);
     },
     onError: (error) => Alert.alert("Erreur", getErrorMessage(error)),
@@ -168,8 +187,16 @@ const ResultatEleveScreen = () => {
           value={mode}
           onChange={setMode}
           options={[
-            { value: "eval", label: "Évaluations", count: evalQuery.data?.length },
-            { value: "compo", label: "Compositions", count: compoQuery.data?.length },
+            {
+              value: "eval",
+              label: "Évaluations",
+              count: evalQuery.data?.length,
+            },
+            {
+              value: "compo",
+              label: "Compositions",
+              count: compoQuery.data?.length,
+            },
           ]}
         />
       </AppHeader>
@@ -208,7 +235,8 @@ const ResultatEleveScreen = () => {
             groupes.map(([matiere, rows]) => {
               const estMaMatiere = matieresProf.includes(matiere);
               const color = colorFor(matiere);
-              const moyenne = rows.reduce((s, r) => s + r.note, 0) / rows.length;
+              const moyenne =
+                rows.reduce((s, r) => s + r.note, 0) / rows.length;
               return (
                 <Card key={matiere} style={styles.card}>
                   <View style={styles.cardHeader}>
@@ -216,7 +244,9 @@ const ResultatEleveScreen = () => {
                     <View style={{ flex: 1 }}>
                       <AppText variant="subtitle">{matiere}</AppText>
                       <AppText variant="caption">
-                        {coefs[matiere] !== undefined ? `Coef. ${coefs[matiere]} · ` : ""}
+                        {coefs[matiere] !== undefined
+                          ? `Coef. ${coefs[matiere]} · `
+                          : ""}
                         {rows.length} note(s)
                         {estMaMatiere ? " · Ma matière" : ""}
                       </AppText>
@@ -236,7 +266,9 @@ const ResultatEleveScreen = () => {
                           {row.lib}
                         </AppText>
                         {row.periode !== null && (
-                          <AppText variant="caption">{String(row.periode)}</AppText>
+                          <AppText variant="caption">
+                            {String(row.periode)}
+                          </AppText>
                         )}
                       </View>
                       <AppText weight="800" color={noteColor(row.note)}>
@@ -275,7 +307,10 @@ const ResultatEleveScreen = () => {
         >
           <Pressable style={styles.overlay} onPress={() => setEditing(null)}>
             <Pressable
-              style={[styles.sheet, { paddingBottom: insets.bottom + SIZES.spaceLG }]}
+              style={[
+                styles.sheet,
+                { paddingBottom: insets.bottom + SIZES.spaceLG },
+              ]}
               onPress={() => {}}
             >
               <View style={styles.handle} />
@@ -360,7 +395,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  overlay: { flex: 1, backgroundColor: COLORS.overlay, justifyContent: "flex-end" },
+  overlay: {
+    flex: 1,
+    backgroundColor: COLORS.overlay,
+    justifyContent: "flex-end",
+  },
   sheet: {
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: 24,
@@ -375,7 +414,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.border,
     marginBottom: SIZES.spaceLG,
   },
-  sheetHeader: { flexDirection: "row", alignItems: "center", gap: SIZES.spaceMD },
+  sheetHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.spaceMD,
+  },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",

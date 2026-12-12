@@ -17,6 +17,7 @@ import { useMemo } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import CourseCard from "@/components/CourseCard";
+import { OfflineSyncStatus } from "@/components/OfflineSyncStatus";
 import { ErrorState } from "@/components/ErrorState";
 import {
   AppHeader,
@@ -180,6 +181,9 @@ const HomeScreen = () => {
         </AppHeader>
 
         <View style={styles.body}>
+          {/* saisies hors ligne en attente d'envoi ou refusées */}
+          <OfflineSyncStatus />
+
           {messages > 0 && (
             <Pressable
               onPress={() => navigation.navigate("Messages")}

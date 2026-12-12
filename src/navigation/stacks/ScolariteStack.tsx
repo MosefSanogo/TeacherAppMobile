@@ -1,3 +1,4 @@
+import type { EvaluationDraft } from "@/offline/outbox";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 export type NoteForm = {
   noteSur: number;
@@ -6,6 +7,9 @@ export type NoteForm = {
   classeId: number;
   evalId: string;
   type: "evaluation" | "composition";
+  // évaluation créée hors ligne (pas encore sur le serveur) : elle sera
+  // créée avec ses notes à l'envoi. evalId vaut alors "".
+  draft?: EvaluationDraft;
 };
 export type ClasseType = {
   id: number;

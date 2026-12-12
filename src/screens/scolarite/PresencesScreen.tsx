@@ -31,7 +31,8 @@ import { useAuth } from "@/context/AuthContext";
 import { useAnneeScolaire } from "@/hooks/use-annee-scolaire";
 import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack";
 import affectationService from "@/services/affectation.service";
-import otherService from "@/services/other.service";
+import { submitOrQueue } from "@/offline/sync";
+import { useOfflineOwner } from "@/offline/use-outbox";
 import studentService, { StudentType } from "@/services/student.service";
 import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
 
@@ -50,6 +51,7 @@ const PresencesScreen = () => {
   const queryClient = useQueryClient();
   const annee = useAnneeScolaire();
   const { userInfo } = useAuth();
+  const owner = useOfflineOwner();
 
   const [classeId, setClasseId] = useState("");
   const [matiere, setMatiere] = useState("");
@@ -67,7 +69,8 @@ const PresencesScreen = () => {
     const map = new Map<string, SelectOption>();
     (affectationsQuery.data ?? []).forEach((a) => {
       const value = String(a.idC);
-      if (!map.has(value)) map.set(value, { value, label: a.name, hint: a.niveau });
+      if (!map.has(value))
+        map.set(value, { value, label: a.name, hint: a.niveau });
     });
     return Array.from(map.values());
   }, [affectationsQuery.data]);
@@ -96,7 +99,9 @@ const PresencesScreen = () => {
 
   const handleClasse = (value: string) => {
     setClasseId(value);
-    const list = (affectationsQuery.data ?? []).filter((a) => String(a.idC) === value);
+    const list = (affectationsQuery.data ?? []).filter(
+      (a) => String(a.idC) === value,
+    );
     setMatiere(list.length === 1 ? String(list[0].matiere) : "");
     setAbsents(new Set());
   };
@@ -128,16 +133,34 @@ const PresencesScreen = () => {
 
     setLoading(true);
     try {
-      await otherService.createPresence(list, {
-        matiere,
-        classe: Number(classeId),
-        annee,
-        date: todayLocal(),
-      });
+      const classeNom =
+        (affectationsQuery.data ?? []).find(
+          (a) => String(a.idC) === String(classeId),
+        )?.name ?? "";
+      const resultat = await submitOrQueue(
+        owner,
+        "absences",
+        {
+          absences: list,
+          form: {
+            matiere,
+            classe: Number(classeId),
+            annee,
+            date: todayLocal(),
+          },
+        },
+        `Appel · ${classeNom} ${matiere} du ${todayLocal()} (${list.length} absence(s))`,
+      );
       queryClient.invalidateQueries({ queryKey: ["presences"] });
-      Alert.alert("Appel enregistré", `${list.length} absence(s) enregistrée(s).`, [
-        { text: "OK", onPress: () => navigation.goBack() },
-      ]);
+      Alert.alert(
+        resultat === "queued"
+          ? "Appel enregistré hors ligne"
+          : "Appel enregistré",
+        resultat === "queued"
+          ? `${list.length} absence(s) gardée(s) sur le téléphone, envoyée(s) automatiquement au retour du réseau.`
+          : `${list.length} absence(s) enregistrée(s).`,
+        [{ text: "OK", onPress: () => navigation.goBack() }],
+      );
     } catch (error) {
       // on reste sur l'écran pour ne pas perdre l'appel
       Alert.alert("Erreur lors de l'enregistrement", getErrorMessage(error));
@@ -165,11 +188,19 @@ const PresencesScreen = () => {
           <AppText variant="subtitle" numberOfLines={1}>
             {item.nom} {item.prenom}
           </AppText>
-          <AppText variant="caption" color={absent ? COLORS.danger : COLORS.success}>
+          <AppText
+            variant="caption"
+            color={absent ? COLORS.danger : COLORS.success}
+          >
             {absent ? "Absent" : "Présent"}
           </AppText>
         </View>
-        <View style={[styles.toggle, absent ? styles.toggleAbsent : styles.togglePresent]}>
+        <View
+          style={[
+            styles.toggle,
+            absent ? styles.toggleAbsent : styles.togglePresent,
+          ]}
+        >
           {absent ? (
             <X size={20} color={COLORS.white} />
           ) : (
@@ -258,7 +289,11 @@ const PresencesScreen = () => {
                 />
                 <SelectField
                   label="Matière"
-                  placeholder={classeId ? "Choisir une matière" : "Choisissez d'abord la classe"}
+                  placeholder={
+                    classeId
+                      ? "Choisir une matière"
+                      : "Choisissez d'abord la classe"
+                  }
                   icon={BookOpen}
                   value={matiere}
                   options={matieres}
@@ -304,7 +339,12 @@ const PresencesScreen = () => {
       )}
 
       {ready && eleves.length > 0 && (
-        <View style={[styles.footer, { paddingBottom: insets.bottom + SIZES.spaceMD }]}>
+        <View
+          style={[
+            styles.footer,
+            { paddingBottom: insets.bottom + SIZES.spaceMD },
+          ]}
+        >
           <Button
             title={
               absents.size > 0
