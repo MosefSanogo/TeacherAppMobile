@@ -65,11 +65,14 @@ export default function NouvelleDemandeScreen() {
       formData.append("motif", motif.trim());
       formData.append("idP", String(userInfo?.id));
       formData.append("date", formatDisplay(date!)); // "15/08/2026"
-      formData.append("pdf", {
-        uri: file!.uri,
-        name: file!.name || "document.pdf",
-        type: "application/pdf",
-      } as any);
+      // justificatif facultatif
+      if (file) {
+        formData.append("pdf", {
+          uri: file.uri,
+          name: file.name || "document.pdf",
+          type: "application/pdf",
+        } as any);
+      }
       await demandeService.register(formData);
     },
     onSuccess: () => {
@@ -89,7 +92,6 @@ export default function NouvelleDemandeScreen() {
     if (!motif.trim()) return stop("Expliquez le motif de votre demande.");
     if (!date) return stop("Choisissez la date concernée.");
     if (date < getToday()) return stop("La date doit être aujourd'hui ou plus tard.");
-    if (!file) return stop("Joignez un justificatif au format PDF.");
     mutation.mutate();
   };
 
@@ -116,14 +118,15 @@ export default function NouvelleDemandeScreen() {
     setDate(chosen);
   };
 
-  const steps = [!!type, !!motif.trim(), !!date, !!file];
+  // informations obligatoires (le PDF est facultatif)
+  const steps = [!!type, !!motif.trim(), !!date];
   const done = steps.filter(Boolean).length;
 
   return (
     <View style={styles.container}>
       <AppHeader
         title="Nouvelle demande"
-        subtitle={`${done}/4 informations complétées`}
+        subtitle={`${done}/3 informations complétées`}
         onBack={() => navigation.goBack()}
       />
 
@@ -210,7 +213,7 @@ export default function NouvelleDemandeScreen() {
           </Card>
 
           <AppText variant="title" style={styles.section}>
-            3. Justificatif (PDF)
+            3. Justificatif (PDF, facultatif)
           </AppText>
           {!file ? (
             <Pressable
