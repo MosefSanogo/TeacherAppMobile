@@ -1,7 +1,11 @@
-import { api } from "./api";
+import { api, withIdempotency } from "./api";
 
-const register = async (data: any) => {
-  const response = await api.post(`/evaluations/create`, data);
+const register = async (data: any, key?: string) => {
+  const response = await api.post(
+    `/evaluations/create`,
+    data,
+    withIdempotency(key),
+  );
   return response.data;
 };
 const deleteEval = async (id: number) => {

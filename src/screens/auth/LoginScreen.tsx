@@ -108,7 +108,7 @@ const LoginScreen = () => {
         ["anneeScolaire", anneeScolaire],
       ]);
       if (data?.token && data?.user) {
-        await login(data.token, data.user);
+        await login(data.token, data.user, data.refreshToken);
       } else {
         setServerError("Réponse inattendue du serveur.");
       }

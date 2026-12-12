@@ -49,7 +49,7 @@ export default function ChangePasswordScreen() {
     onSuccess: async (data: any) => {
       if (data?.token && data?.user) {
         // nouvelle session sans l'obligation de changement
-        await login(data.token, data.user);
+        await login(data.token, data.user, data.refreshToken);
       } else {
         setError("Réponse inattendue du serveur.");
       }

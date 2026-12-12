@@ -69,40 +69,44 @@ const useEnfantsQuery = (annee: string, espace: Profil | null) =>
   });
 
 export function EnfantProvider({ children }: { children: ReactNode }) {
-  const { espace, userToken, mustChange } = useAuth();
+  const { espace, userToken, userInfo, mustChange } = useAuth();
+  // Le token change à chaque renouvellement (30 min) : on se cale sur
+  // l'objet utilisateur, recréé seulement à la connexion.
+  const session = userToken ? userInfo : null;
   // Année et enfant choisi sont liés à la session : une nouvelle connexion
   // repart de zéro sans avoir à les réinitialiser.
-  const [stored, setStored] = useState<{ token: string; annee: string } | null>(
-    null,
-  );
+  const [stored, setStored] = useState<{
+    session: object;
+    annee: string;
+  } | null>(null);
   const [selected, setSelected] = useState<{
-    token: string;
+    session: object;
     id: number;
   } | null>(null);
 
   // Année saisie à la connexion (relue à chaque nouvelle session)
   useEffect(() => {
-    if (!userToken) return;
+    if (!session) return;
     let active = true;
     AsyncStorage.getItem("anneeScolaire")
       .then((value) => {
-        if (active) setStored({ token: userToken, annee: value ?? "" });
+        if (active) setStored({ session, annee: value ?? "" });
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [userToken]);
+  }, [session]);
 
-  const annee = stored && stored.token === userToken ? stored.annee : "";
+  const annee = stored && stored.session === session ? stored.annee : "";
   const selectedId =
-    selected && selected.token === userToken ? selected.id : null;
+    selected && selected.session === session ? selected.id : null;
 
   const selectEnfant = useCallback(
     (id: number) => {
-      if (userToken) setSelected({ token: userToken, id });
+      if (session) setSelected({ session, id });
     },
-    [userToken],
+    [session],
   );
 
   // pour les notifications touchées ("notes/4")

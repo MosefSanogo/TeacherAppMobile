@@ -19,7 +19,7 @@ export type EvaluationDraft = {
 
 type NoteEleve = { id: number; prenom: string; nom: string; note: number };
 
-export type OutboxPayloads = {
+type BasePayloads = {
   // notes d'une évaluation existante
   notes: { eleves: NoteEleve[]; idE: number };
   // évaluation créée hors ligne + ses notes (créées dans cet ordre à l'envoi)
@@ -37,6 +37,15 @@ export type OutboxPayloads = {
   };
   update_note: { id: number; note: number };
   update_compo: { id: number; note: number };
+};
+
+// Clés anti-doublon (en-tête Idempotency-Key), fixées à la saisie et
+// conservées dans la file : un renvoi ne crée jamais de doublon.
+// cleNotes : notes d'une évaluation créée hors ligne (2e requête).
+export type Idempotence = { cle?: string; cleNotes?: string };
+
+export type OutboxPayloads = {
+  [K in keyof BasePayloads]: BasePayloads[K] & Idempotence;
 };
 
 export type OutboxType = keyof OutboxPayloads;

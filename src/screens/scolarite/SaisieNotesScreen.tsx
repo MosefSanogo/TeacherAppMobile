@@ -137,7 +137,11 @@ export default function SaisieNotesScreen() {
         resultat = await submitOrQueue(
           owner,
           "evaluation_notes",
-          { evaluation: noteForm.draft, eleves: payload },
+          {
+            evaluation: noteForm.draft,
+            eleves: payload,
+            cle: noteForm.draftCle,
+          },
           `${noteForm.draft.titre} · ${noteForm.matiere} (${payload.length} notes)`,
         );
       } else if (noteForm.type === "evaluation") {

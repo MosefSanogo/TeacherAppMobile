@@ -32,3 +32,23 @@ export const removeToken = async (): Promise<void> => {
   await SecureStore.deleteItemAsync(KEY);
   await AsyncStorage.removeItem(KEY); // au cas où il resterait une ancienne copie
 };
+
+// ---------- Jeton de renouvellement ----------
+// Échangé contre un nouveau token d'accès quand celui-ci expire
+// (POST /auth/refresh), sans redemander le mot de passe. Chiffré lui aussi.
+const REFRESH_KEY = "refreshToken";
+
+export const getRefreshToken = async (): Promise<string | null> =>
+  isWeb
+    ? AsyncStorage.getItem(REFRESH_KEY)
+    : SecureStore.getItemAsync(REFRESH_KEY);
+
+export const setRefreshToken = async (token: string): Promise<void> => {
+  if (isWeb) return AsyncStorage.setItem(REFRESH_KEY, token);
+  await SecureStore.setItemAsync(REFRESH_KEY, token);
+};
+
+export const removeRefreshToken = async (): Promise<void> => {
+  if (isWeb) return AsyncStorage.removeItem(REFRESH_KEY);
+  await SecureStore.deleteItemAsync(REFRESH_KEY);
+};

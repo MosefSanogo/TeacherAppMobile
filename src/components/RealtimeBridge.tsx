@@ -13,6 +13,7 @@ import { useAuth } from "@/context/AuthContext";
 import { SUMMARY_KEY } from "@/hooks/use-notifications-summary";
 import { navigationRef } from "@/navigation/navigationRef";
 import { openLien } from "@/navigation/openLien";
+import { refreshSession } from "@/services/api";
 import {
   getSocket,
   RealtimeMessage,
@@ -48,7 +49,10 @@ const DATA_KEYS: Record<string, string[]> = {
 // recharger, et une bannière s'affiche en haut de l'écran.
 // Monté une fois dans le NavigationContainer.
 export function RealtimeBridge() {
-  const { userToken, mustChange } = useAuth();
+  const { userToken, userInfo, mustChange } = useAuth();
+  // Stable pendant les renouvellements du token (toutes les 30 min) :
+  // la connexion n'est recréée qu'à la connexion/déconnexion.
+  const session = userToken ? userInfo : null;
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -56,7 +60,7 @@ export function RealtimeBridge() {
   const seen = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!userToken || mustChange) return;
+    if (!session || mustChange) return;
 
     const socket = getSocket();
     let firstConnect = true;
@@ -144,16 +148,33 @@ export function RealtimeBridge() {
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
     };
 
-    // Coupé par le serveur (token expiré) : on retente avec le token
-    // actuel ; s'il est refusé, l'API déconnectera l'utilisateur.
+    // Coupé par le serveur (token expiré) : on se reconnecte ; le token
+    // est relu, et s'il est refusé onConnectError le renouvelle.
     const onDisconnect = (reason: string) => {
       if (reason === "io server disconnect") socket.connect();
+    };
+
+    // Token refusé : on renouvelle la session puis on retente. Socket.IO
+    // ne réessaie pas seul après un refus du serveur, donc pas de boucle.
+    let refreshing = false;
+    const onConnectError = (err: Error) => {
+      if (err.message !== "UNAUTHORIZED" || refreshing) return;
+      refreshing = true;
+      refreshSession()
+        .then((token) => {
+          if (token) socket.connect();
+        })
+        .catch(() => {})
+        .finally(() => {
+          refreshing = false;
+        });
     };
 
     socket.on("notification", onNotification);
     socket.on("message", onMessage);
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onConnectError);
     socket.connect();
 
     // Retour au premier plan : le système a pu couper la connexion
@@ -167,9 +188,10 @@ export function RealtimeBridge() {
       socket.off("message", onMessage);
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onConnectError);
       socket.disconnect();
     };
-  }, [userToken, mustChange, queryClient]);
+  }, [session, mustChange, queryClient]);
 
   // Masquage automatique
   useEffect(() => {

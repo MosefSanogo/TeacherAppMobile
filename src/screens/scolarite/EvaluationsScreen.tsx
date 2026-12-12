@@ -42,6 +42,7 @@ import { ScolariteStackNavigationProp } from "@/navigation/stacks/ScolariteStack
 import type { EvaluationDraft } from "@/offline/outbox";
 import { isOfflineError, isOnline } from "@/offline/sync";
 import affectationService from "@/services/affectation.service";
+import { newIdempotencyKey } from "@/services/api";
 import evaluationService from "@/services/evaluation.service";
 import otherService from "@/services/other.service";
 import { getErrorMessage, isNetworkError } from "@/utils/handleApiError";
@@ -177,11 +178,14 @@ export default function EvaluationsScreen() {
       type: "evaluation" as const,
     };
 
+    // Une clé par création : même renvoyée, l'évaluation n'existe qu'une fois
+    const cle = newIdempotencyKey();
+
     // Hors ligne : l'évaluation sera créée sur le serveur avec ses notes
     const continuerHorsLigne = () => {
       showToast("Hors ligne : l'évaluation sera créée à l'envoi des notes.");
       navigation.navigate("SaisieNote", {
-        noteForm: { ...base, evalId: "", draft: evaluation },
+        noteForm: { ...base, evalId: "", draft: evaluation, draftCle: cle },
       });
       setLibelle("");
     };
@@ -192,7 +196,7 @@ export default function EvaluationsScreen() {
         continuerHorsLigne();
         return;
       }
-      const response = await evaluationService.register(evaluation);
+      const response = await evaluationService.register(evaluation, cle);
       showToast("Évaluation créée. Saisissez maintenant les notes.");
       navigation.navigate("SaisieNote", {
         noteForm: { ...base, evalId: String(response.id) },

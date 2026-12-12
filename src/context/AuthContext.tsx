@@ -1,9 +1,21 @@
 import { Profil, PROFIL_KEY, profilOfRole } from "@/constants/profil";
 import { clearQueryCache, restoreQueryCache } from "@/offline/query-cache";
-import { setUnauthorizedHandler } from "@/services/api";
+import {
+  api,
+  refreshSession,
+  setTokenRefreshedHandler,
+  setUnauthorizedHandler,
+} from "@/services/api";
 import { unregisterPushNotifications } from "@/services/push";
 import { setSessionProfil } from "@/services/session";
-import { getToken, removeToken, setToken } from "@/services/token-storage";
+import {
+  getRefreshToken,
+  getToken,
+  removeRefreshToken,
+  removeToken,
+  setRefreshToken,
+  setToken,
+} from "@/services/token-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,7 +52,8 @@ interface AuthContextType {
   isEleve: boolean;
   // élève / parent qui doit changer son mot de passe avant d'utiliser l'app
   mustChange: boolean;
-  login: (token: string, userData: User) => Promise<void>;
+  // refreshToken : jeton de renouvellement (absent avec un ancien serveur)
+  login: (token: string, userData: User, refreshToken?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -71,8 +84,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   // Connexion : on enregistre d'abord le token (SecureStore), car
   // l'intercepteur axios le relit à chaque requête.
-  const login = async (token: string, userData: User): Promise<void> => {
+  const login = async (
+    token: string,
+    userData: User,
+    refreshToken?: string,
+  ): Promise<void> => {
     await setToken(token);
+    if (refreshToken) await setRefreshToken(refreshToken);
+    else await removeRefreshToken().catch(() => {});
     await AsyncStorage.setItem("userInfo", JSON.stringify(userData));
     // l'espace suit le compte réellement connecté
     await setProfil(profilOfRole(userData.role));
@@ -93,6 +112,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     // le cache hors ligne aussi (les saisies non envoyées sont conservées)
     await clearQueryCache();
     await removeToken().catch(() => {});
+    await removeRefreshToken().catch(() => {});
     await AsyncStorage.removeItem("userInfo").catch(() => {});
   }, [queryClient]);
 
@@ -100,6 +120,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // (requête authentifiée), puis on efface la session.
   const logout = async (): Promise<void> => {
     await unregisterPushNotifications();
+    // le serveur révoque le jeton de renouvellement de cet appareil
+    const refreshToken = await getRefreshToken().catch(() => null);
+    if (refreshToken) {
+      await api
+        .post("/auth/logout", { refreshToken }, { timeout: 5000 })
+        .catch(() => {});
+    }
     await clearSession();
   };
 
@@ -118,23 +145,33 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           const user: User = JSON.parse(data);
           const expire = decoded.exp < Date.now() / 1000;
 
+          // Token expiré : on le renouvelle avec le jeton de renouvellement.
           // Mode hors ligne (enseignant) : sans réseau, on garde la session
-          // même si le token a expiré, pour consulter et saisir. Au retour
-          // du réseau, l'API répond 401 : reconnexion, puis envoi des saisies.
-          let garder = !expire;
-          if (expire && user.role === "Enseignant") {
-            const net = await NetInfo.fetch();
-            garder =
-              net.isConnected === false || net.isInternetReachable === false;
+          // pour consulter et saisir ; le renouvellement se fera au retour
+          // du réseau (à la première requête refusée).
+          let actif: string | null = expire ? null : token;
+          if (expire) {
+            try {
+              actif = await refreshSession();
+            } catch {
+              // serveur injoignable
+              if (user.role === "Enseignant") actif = token;
+            }
+            if (!actif && user.role === "Enseignant") {
+              // session d'une ancienne version (sans jeton), hors ligne
+              const net = await NetInfo.fetch();
+              if (net.isConnected === false || net.isInternetReachable === false)
+                actif = token;
+            }
           }
 
-          if (!garder) {
-            await clearSession(); // token expiré
+          if (!actif) {
+            await clearSession(); // session terminée
           } else {
             // données consultées lors des sessions précédentes
             await restoreQueryCache(queryClient);
             setSessionProfil(profilOfRole(user.role));
-            setUserToken(token);
+            setUserToken(actif);
             setUserInfo(user);
           }
         }
@@ -148,12 +185,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     restore();
   }, [clearSession]);
 
-  // Token expiré côté serveur (401) : retour à l'écran de connexion
+  // Renouvellement refusé (session terminée) : retour à la connexion.
+  // Token renouvelé : la session continue avec le nouveau token.
   useEffect(() => {
     setUnauthorizedHandler(() => {
       clearSession();
     });
-    return () => setUnauthorizedHandler(null);
+    setTokenRefreshedHandler((token) => {
+      setUserToken((current) => (current ? token : current));
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+      setTokenRefreshedHandler(null);
+    };
   }, [clearSession]);
 
   return (

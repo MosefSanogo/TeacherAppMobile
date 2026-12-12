@@ -1,12 +1,16 @@
-import { api } from "./api";
+import { api, withIdempotency } from "./api";
 
-const create = async (data: any) => {
-  const response = await api.post(`/notes/create`, data);
+const create = async (data: any, key?: string) => {
+  const response = await api.post(`/notes/create`, data, withIdempotency(key));
   return response.data;
 };
 
-const createComp = async (data: any) => {
-  const response = await api.post(`/notes/createCompo`, data);
+const createComp = async (data: any, key?: string) => {
+  const response = await api.post(
+    `/notes/createCompo`,
+    data,
+    withIdempotency(key),
+  );
   return response.data;
 };
 
@@ -23,13 +27,21 @@ const getStudentCompo = async (idEleve: number, annee: string, idC: number) => {
   return response.data;
 };
 
-const updateNote = async (id: number, note: number) => {
-  const response = await api.post("/notes/updateNote", { id, note });
+const updateNote = async (id: number, note: number, key?: string) => {
+  const response = await api.post(
+    "/notes/updateNote",
+    { id, note },
+    withIdempotency(key),
+  );
   return response.data;
 };
 
-const updateCompo = async (id: number, note: number) => {
-  const response = await api.post("/notes/updateCompo", { id, note });
+const updateCompo = async (id: number, note: number, key?: string) => {
+  const response = await api.post(
+    "/notes/updateCompo",
+    { id, note },
+    withIdempotency(key),
+  );
   return response.data;
 };
 

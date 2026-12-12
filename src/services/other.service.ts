@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, withIdempotency } from "./api";
 export type PeriodeType = {
   id: number;
   lib: string;
@@ -24,8 +24,12 @@ const getExamen = async (
   return response.data;
 };
 
-const createPresence = async (absences: any[], form: any) => {
-  const response = await api.post("/other/absences", { absences, form });
+const createPresence = async (absences: any[], form: any, key?: string) => {
+  const response = await api.post(
+    "/other/absences",
+    { absences, form },
+    withIdempotency(key),
+  );
   return response.data;
 };
 

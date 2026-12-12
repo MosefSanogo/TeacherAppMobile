@@ -10,6 +10,9 @@ export type NoteForm = {
   // évaluation créée hors ligne (pas encore sur le serveur) : elle sera
   // créée avec ses notes à l'envoi. evalId vaut alors "".
   draft?: EvaluationDraft;
+  // clé anti-doublon déjà utilisée pour tenter de créer l'évaluation : si
+  // le serveur l'a créée malgré la coupure, elle ne le sera pas deux fois
+  draftCle?: string;
 };
 export type ClasseType = {
   id: number;
